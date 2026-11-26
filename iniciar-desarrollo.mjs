@@ -109,34 +109,34 @@ function apagar(codigo = 0) {
 }
 
 async function iniciarBase(datos) {
-    if (!['mysql', 'mariadb'].includes(datos.DB_CONNECTION)) return;
+    if (datos.DB_CONNECTION !== 'mysql') throw new Error('El proyecto requiere MySQL.');
     const servidor = datos.DB_HOST || direccion;
-    const puerto = Number(datos.DB_PORT || 3306);
+    const puerto = Number(datos.DB_PORT || 3307);
     if (await puertoAbierto(puerto, servidor)) {
         console.log('[Base de datos] Disponible.');
         return;
     }
-    const instalacion = join(process.env.LOCALAPPDATA || '', 'Programs', 'mariadb');
-    const ejecutable = join(instalacion, 'bin', 'mariadbd.exe');
-    const ajustes = join(instalacion, 'data', 'my.ini');
+    const instalacion = join(process.env.ProgramFiles || 'C:/Program Files', 'MySQL', 'MySQL Server 8.4');
+    const ejecutable = join(instalacion, 'bin', 'mysqld.exe');
+    const ajustes = join(process.env.LOCALAPPDATA, 'CondominioMySQL', 'my.ini');
     if (process.platform !== 'win32' || !['127.0.0.1', 'localhost'].includes(servidor) || !existsSync(ejecutable) || !existsSync(ajustes)) {
-        throw new Error('La base de datos no está disponible. Inicia tu servicio MySQL/MariaDB y revisa DB_HOST y DB_PORT.');
+        throw new Error('La base de datos no está disponible. Inicia tu servicio MySQL y revisa DB_HOST y DB_PORT.');
     }
-    console.log('[Base de datos] Iniciando MariaDB local…');
-    const archivoRegistro = openSync(join(carpeta, 'storage', 'logs', 'mariadb-local.log'), 'a');
+    console.log('[Base de datos] Iniciando MySQL local…');
+    const archivoRegistro = openSync(join(carpeta, 'storage', 'logs', 'mysql-local.log'), 'a');
     const base = spawn(ejecutable, [`--defaults-file=${ajustes}`, `--bind-address=${direccion}`, `--port=${puerto}`], {
         windowsHide: true, detached: true, stdio: ['ignore', archivoRegistro, archivoRegistro],
     });
     base.on('error', (error) => console.error(`[Base de datos] ${error.message}`));
     base.unref();
     closeSync(archivoRegistro);
-    await esperar(() => puertoAbierto(puerto, servidor), 'MariaDB (storage/logs/mariadb-local.log)');
+    await esperar(() => puertoAbierto(puerto, servidor), 'MySQL (storage/logs/mysql-local.log)');
 }
 
 async function comprobarEstado(datos) {
     const aplicacion = await pagina(url);
     const recursos = await pagina('http://127.0.0.1:5173/@vite/client');
-    const base = !['mysql', 'mariadb'].includes(datos.DB_CONNECTION) || await puertoAbierto(datos.DB_PORT || 3306, datos.DB_HOST || direccion);
+    const base = datos.DB_CONNECTION === 'mysql' && await puertoAbierto(datos.DB_PORT || 3307, datos.DB_HOST || direccion);
     const correcta = aplicacion.estado === 200 && aplicacion.texto.includes('Gestión del condominio');
     const vite = recursos.estado === 200 && recursos.texto.includes('createHotContext');
     console.log(`Base de datos: ${base ? 'disponible' : 'apagada'}`);

@@ -12,7 +12,7 @@ npm run dev
 
 Espera el mensaje LISTO y abre **http://127.0.0.1:8000**. Mantén la terminal abierta. Ctrl + C detiene los servidores iniciados por esa terminal. También puedes abrir `iniciar.bat`; el antiguo `start-dev.bat` llama al mismo iniciador.
 
-Este comando comprueba MariaDB, inicia Laravel y Vite, y activa el trabajador de correos cuando hay un servicio de correo configurado. No borra la base, no vuelve a sembrar datos y no aplica migraciones automáticamente.
+Este comando comprueba MySQL Community Server, inicia Laravel y Vite, y activa el trabajador de correos cuando hay un servicio de correo configurado. No borra la base, no vuelve a sembrar datos y no aplica migraciones automáticamente.
 
 Para comprobar los servicios desde otra terminal:
 
@@ -20,7 +20,7 @@ Para comprobar los servicios desde otra terminal:
 npm run comprobar
 ```
 
-La aplicación usa el puerto 8000, Vite el 5173 y MariaDB el 3306. El puerto 5173 no es la dirección de la aplicación. Se utiliza IPv4 local explícito para evitar cambios de resolución de localhost al conectar una VPN. La interfaz y las fuentes no necesitan Internet. Consultar tasas externas o enviar correos sí requiere conexión. Si una política de VPN bloquea incluso conexiones locales, esa política debe revisarse en el cliente VPN; el proyecto no cambia sus opciones de seguridad.
+La aplicación usa el puerto 8000, Vite el 5173 y MySQL Community Server el 3307. El puerto 5173 no es la dirección de la aplicación. Se utiliza IPv4 local explícito para evitar cambios de resolución de localhost al conectar una VPN. La interfaz y las fuentes no necesitan Internet. Consultar tasas externas o enviar correos sí requiere conexión. Si una política de VPN bloquea incluso conexiones locales, esa política debe revisarse en el cliente VPN; el proyecto no cambia sus opciones de seguridad.
 
 ## Qué hace cada herramienta
 
@@ -30,7 +30,7 @@ La aplicación usa el puerto 8000, Vite el 5173 y MariaDB el 3306. El puerto 517
 | Laravel 13 | Gestiona rutas, sesiones, permisos, validaciones, base de datos y operaciones financieras. |
 | Artisan | Es la consola incluida en Laravel; ejecuta migraciones, pruebas, servidores y tareas. |
 | Composer | Instala las bibliotecas de PHP. |
-| MariaDB | Guarda los datos; se usa mediante el controlador compatible con MySQL. |
+| MySQL Community Server | Guarda los datos; se usa mediante el controlador compatible con MySQL. |
 | Beekeeper Studio | Permite consultar visualmente esa base. |
 | JavaScript y Vue 3 | Construyen las pantallas y sus formularios interactivos en el navegador. |
 | Node.js y npm | Ejecutan las herramientas de desarrollo y gestionan sus paquetes. |
@@ -40,9 +40,9 @@ La aplicación usa el puerto 8000, Vite el 5173 y MariaDB el 3306. El puerto 517
 | PHPUnit y Pint | Comprueban el funcionamiento y uniforman el formato del código PHP. |
 | Git | Conserva el historial del código. |
 
-Laragon es una alternativa para reunir y administrar herramientas locales. Este proyecto ya dispone de PHP, MariaDB y Node instalados directamente. No es necesario migrar a Laragon para continuar.
+Laragon es una alternativa para reunir y administrar herramientas locales. Este proyecto ya dispone de PHP, MySQL Community Server y Node instalados directamente. No es necesario migrar a Laragon para continuar.
 
-Una acción en Vue envía una petición a Laravel. Laravel comprueba la sesión y los permisos, valida los datos, aplica las reglas y guarda en MariaDB. Devuelve una respuesta que Vue presenta en pantalla. Vite participa en el desarrollo de la interfaz, pero no sustituye a Laravel ni a la base de datos.
+Una acción en Vue envía una petición a Laravel. Laravel comprueba la sesión y los permisos, valida los datos, aplica las reglas y guarda en MySQL Community Server. Devuelve una respuesta que Vue presenta en pantalla. Vite participa en el desarrollo de la interfaz, pero no sustituye a Laravel ni a la base de datos.
 
 ## Reglas financieras implementadas
 
@@ -68,7 +68,7 @@ npm run build
 php artisan migrate --no-interaction
 ```
 
-Las pruebas usan SQLite en memoria, separada de la base local. `migrate` aplica las migraciones pendientes conservando los registros existentes. No utilices `migrate:fresh` sobre datos que quieras conservar.
+Las pruebas usan MySQL en la base exclusiva gestor_condominio_pruebas, separada de la base local. `migrate` aplica las migraciones pendientes conservando los registros existentes. No utilices `migrate:fresh` sobre datos que quieras conservar.
 
 `npm run dev:assets` inicia únicamente Vite. `composer run dev` utiliza el mismo inicio completo que `npm run dev`.
 
