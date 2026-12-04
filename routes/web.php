@@ -4,6 +4,8 @@ use App\Http\Controllers\AccountingController;
 use App\Http\Controllers\CommunicationController;
 use App\Http\Controllers\CommunityController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\PaymentSubmissionController;
+use App\Http\Controllers\ResidentController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -13,6 +15,11 @@ require __DIR__.'/auth.php';
 
 Route::middleware(['auth', 'active'])->group(function (): void {
     Route::get('/api/workspace', WorkspaceController::class);
+    Route::get('/api/resident', ResidentController::class);
+    Route::post('/api/payment-submissions', [PaymentSubmissionController::class, 'store'])->middleware('throttle:20,1');
+    Route::post('/api/payment-submissions/{submission}/review', [PaymentSubmissionController::class, 'review']);
+    Route::get('/api/payment-submissions/{submission}/proof', [PaymentSubmissionController::class, 'proof']);
+    Route::get('/documents/credits/{credit}', [DocumentController::class, 'receipt'])->name('documents.receipt');
     Route::post('/api/properties', [CommunityController::class, 'property']);
     Route::put('/api/properties/{property}', [CommunityController::class, 'property']);
     Route::post('/api/properties/{property}/opening', [CommunityController::class, 'opening']);

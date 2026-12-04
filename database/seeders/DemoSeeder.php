@@ -39,7 +39,8 @@ class DemoSeeder extends Seeder
             $paid = now()->subMonthNoOverflow()->startOfMonth()->addDays(5)->toDateString();
             $today = now()->toDateString();
             $admin = User::firstOrCreate(['email' => 'admin@condominio.test'], ['name' => 'Administradora de demostración', 'password' => $password, 'role' => 'admin', 'active' => true]);
-            User::firstOrCreate(['email' => 'super@condominio.test'], ['name' => 'Superusuario de demostración', 'password' => $password, 'role' => 'superuser', 'active' => true]);
+            $principal = User::firstOrCreate(['email' => 'super@condominio.test'], ['name' => 'Administrador principal de demostración', 'password' => $password, 'role' => 'admin', 'active' => true]);
+            $principal->forceFill(['manages_administrators' => true])->save();
             Setting::updateOrCreate(['key' => 'demo'], ['value' => true]);
             Setting::updateOrCreate(['key' => 'bank_instructions'], ['value' => 'Datos de demostración. Registra la cuenta bancaria real antes de emitir documentos para uso operativo.']);
             $bank = BankAccount::create(['name' => 'Banco Caroní · Demostración', 'opening_balance_bs_cents' => 75000000, 'opening_date' => $start, 'active' => true]);
@@ -58,7 +59,7 @@ class DemoSeeder extends Seeder
             }
             $finance->setOpeningBalance($properties[0], 3000, $start, $admin->id);
             $finance->setOpeningBalance($properties[1], -2000, $start, $admin->id);
-            User::firstOrCreate(['email' => 'vecino@condominio.test'], ['name' => 'Vecino de demostración', 'password' => $password, 'role' => 'user', 'active' => true, 'permissions' => ['community.view', 'finance.view', 'payments.view', 'reports.view'], 'property_ids' => [$properties[0]->id]]);
+            User::firstOrCreate(['email' => 'vecino@condominio.test'], ['name' => 'Vecino de demostración', 'password' => $password, 'role' => 'resident', 'active' => true, 'property_ids' => [$properties[0]->id]]);
             $previous = FinancialPeriod::create(['month' => substr($start, 0, 7), 'status' => 'draft', 'reserve_basis_points' => 1000]);
             PeriodItem::create(['financial_period_id' => $previous->id, 'description' => 'Servicios del período · ejemplo', 'category' => 'sector_fixed', 'amount_usd_cents' => 90000, 'is_provision' => false]);
             $finance->issuePeriod($previous, $admin->id);

@@ -61,4 +61,17 @@ class ExchangeRateTest extends TestCase
         $this->assertSame(100123456, $rate->rate_micros);
         $this->assertSame('BCV · sitio oficial', $rate->source);
     }
+
+    public function test_weekday_without_publication_uses_the_closest_verified_day_within_five_days(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 20));
+        Http::fake([
+            '*/2026/11/12' => Http::response(['fecha' => '2026-11-12', 'promedio' => 210]),
+            '*' => Http::response([], 404),
+        ]);
+        $rate = app(ExchangeRateService::class)->lookup('2026-11-17');
+        $this->assertSame('2026-11-12', $rate->reference_date);
+        $this->assertSame('2026-11-17', $rate->date);
+        Http::assertSentCount(6);
+    }
 }

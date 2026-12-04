@@ -10,7 +10,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable(['name', 'email', 'password', 'role', 'active', 'permissions', 'property_ids'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'invitation_hash'])]
 class User extends Authenticatable
 {
     public const PERMISSIONS = [
@@ -20,8 +20,10 @@ class User extends Authenticatable
     ];
 
     protected $attributes = [
-        'role' => 'user',
+        'role' => 'assistant',
         'active' => true,
+        'manages_administrators' => false,
+        'activation_pending' => false,
         'permissions' => '[]',
         'property_ids' => '[]',
     ];
@@ -42,6 +44,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'active' => 'boolean',
+            'manages_administrators' => 'boolean',
+            'activation_pending' => 'boolean',
+            'invitation_expires_at' => 'datetime',
             'permissions' => 'array',
             'property_ids' => 'array',
         ];
@@ -49,11 +54,11 @@ class User extends Authenticatable
 
     public function allows(string $permission): bool
     {
-        if (! $this->active || ! in_array($permission, self::PERMISSIONS, true)) {
+        if (! $this->active || $this->activation_pending || $this->role === 'resident' || ! in_array($permission, self::PERMISSIONS, true)) {
             return false;
         }
 
-        if (in_array($this->role, ['superuser', 'admin'], true)) {
+        if ($this->role === 'admin') {
             return true;
         }
 

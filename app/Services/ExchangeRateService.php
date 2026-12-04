@@ -23,37 +23,26 @@ class ExchangeRateService
             throw ValidationException::withMessages(['date' => 'La fecha de la tasa no puede ser futura.']);
         }
 
+        $searchPrevious = false;
         try {
             $path = $requested->equalTo($today)
                 ? 'dolares/oficial'
                 : 'historicos/dolares/oficial/'.$requested->format('Y/m/d');
             $response = Http::acceptJson()->connectTimeout(3)->timeout(10)->get('https://ve.dolarapi.com/v1/'.$path);
+            $searchPrevious = $response->notFound();
             if ($response->successful()) {
                 $data = $response->json();
                 $reference = $data['fecha'] ?? $data['fechaActualizacion'] ?? null;
+                $searchPrevious = empty($data['promedio']);
                 if ($reference && isset($data['promedio'])) {
-                    $referenceDate = CarbonImmutable::parse($reference)->setTimezone('America/Caracas')->toDateString();
+                    $referenceDate = CarbonImmutable::parse($reference, 'America/Caracas')->setTimezone('America/Caracas')->toDateString();
                     if ($referenceDate === $date) {
                         return $this->save($date, (string) $data['promedio'], 'DolarApi · BCV', $referenceDate);
                     }
+                    $searchPrevious = $referenceDate < $date;
                 }
             }
 
-            if ($requested->isWeekend()) {
-                for ($days = 1; $days <= 5; $days++) {
-                    $previous = $requested->subDays($days);
-                    $response = Http::acceptJson()->connectTimeout(2)->timeout(3)->get('https://ve.dolarapi.com/v1/historicos/dolares/oficial/'.$previous->format('Y/m/d'));
-                    if ($response->successful() && $response->json('fecha') && $response->json('promedio')) {
-                        $referenceDate = CarbonImmutable::parse($response->json('fecha'))->toDateString();
-                        if ($referenceDate === $previous->toDateString()) {
-                            return $this->save($date, (string) $response->json('promedio'), 'DolarApi · referencia anterior', $referenceDate);
-                        }
-                    }
-                    if ($response->serverError()) {
-                        break;
-                    }
-                }
-            }
         } catch (ConnectionException|\InvalidArgumentException $exception) {
             report($exception);
         }
@@ -77,6 +66,24 @@ class ExchangeRateService
                     }
                 }
             } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        if ($searchPrevious) {
+            try {
+                for ($days = 1; $days <= 5; $days++) {
+                    $previous = $requested->subDays($days);
+                    $response = Http::acceptJson()->connectTimeout(2)->timeout(3)->get('https://ve.dolarapi.com/v1/historicos/dolares/oficial/'.$previous->format('Y/m/d'));
+                    if ($response->notFound() || ($response->successful() && $response->json('promedio') === null)) {
+                        continue;
+                    }
+                    if ($response->successful() && $response->json('fecha') === $previous->toDateString() && $response->json('promedio') > 0) {
+                        return $this->save($date, (string) $response->json('promedio'), 'DolarApi · referencia anterior', $previous->toDateString());
+                    }
+                    break;
+                }
+            } catch (ConnectionException|\InvalidArgumentException $exception) {
                 report($exception);
             }
         }

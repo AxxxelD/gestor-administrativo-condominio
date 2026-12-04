@@ -86,26 +86,22 @@ class AuthAccessTest extends TestCase
         $this->assertFalse($assistant->allows('finance.manage'));
     }
 
-    public function test_administrator_creates_user_with_hashed_password_but_cannot_assign_elevated_roles(): void
+    public function test_administrator_invites_an_assistant_but_cannot_assign_elevated_roles(): void
     {
         $administrator = User::factory()->administrator()->create();
         $payload = [
             'name' => 'Asistente de prueba',
             'email' => 'assistant@example.test',
-            'password' => 'UnaClaveSegura123',
-            'role' => 'user',
+            'role' => 'assistant',
             'permissions' => ['community.manage', 'payments.manage'],
             'property_ids' => [],
         ];
 
         $this->actingAs($administrator)->postJson('/api/users', $payload)->assertCreated();
         $created = User::query()->where('email', $payload['email'])->firstOrFail();
-        $this->assertTrue(Hash::check($payload['password'], $created->password));
+        $this->assertTrue($created->activation_pending);
 
-        foreach (['admin', 'superuser'] as $role) {
-            $this->postJson('/api/users', [...$payload, 'email' => $role.'@example.test', 'role' => $role])
-                ->assertForbidden();
-        }
+        $this->postJson('/api/users', [...$payload, 'email' => 'admin@example.test', 'role' => 'admin'])->assertForbidden();
     }
 
     public function test_delegated_user_cannot_grant_permissions_beyond_their_own(): void
@@ -115,7 +111,6 @@ class AuthAccessTest extends TestCase
         $this->actingAs($assistant)->postJson('/api/users', [
             'name' => 'Otra cuenta',
             'email' => 'other@example.test',
-            'password' => 'OtraClaveSegura123',
             'permissions' => ['finance.manage'],
         ])->assertForbidden();
     }
@@ -138,7 +133,7 @@ class AuthAccessTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('active');
     }
 
-    public function test_password_update_preserves_access_and_old_password_stops_working(): void
+    public function test_account_management_cannot_replace_a_password(): void
     {
         $administrator = User::factory()->administrator()->create();
 
@@ -146,11 +141,11 @@ class AuthAccessTest extends TestCase
             'name' => $administrator->name,
             'email' => $administrator->email,
             'password' => 'ClaveNuevaSegura123',
-        ])->assertOk();
+        ])->assertUnprocessable()->assertJsonValidationErrors('password');
 
         $administrator->refresh();
-        $this->assertTrue(Hash::check('ClaveNuevaSegura123', $administrator->password));
-        $this->assertFalse(Hash::check('password', $administrator->password));
+        $this->assertFalse(Hash::check('ClaveNuevaSegura123', $administrator->password));
+        $this->assertTrue(Hash::check('password', $administrator->password));
         $this->assertSame('admin', $administrator->role);
     }
 

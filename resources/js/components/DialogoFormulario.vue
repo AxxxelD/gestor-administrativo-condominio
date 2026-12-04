@@ -9,6 +9,7 @@ defineProps({
     error: { type: String, default: '' },
     errors: { type: Object, default: () => ({}) },
     submitLabel: { type: String, default: 'Guardar' },
+    submitDisabled: { type: Boolean, default: false },
     wide: { type: Boolean, default: false },
     readonly: { type: Boolean, default: false },
 });
@@ -42,7 +43,7 @@ onMounted(async () => {
             </div>
             <footer class="dialog-footer">
                 <button type="button" class="button secondary" :disabled="busy" @click="emitir('close')">{{ readonly ? 'Cerrar' : 'Cancelar' }}</button>
-                <button v-if="!readonly" type="submit" class="button primary" :disabled="busy"><LoaderCircle v-if="busy" class="spin" :size="17" />{{ busy ? 'Guardando…' : submitLabel }}</button>
+                <button v-if="!readonly" type="submit" class="button primary" :disabled="busy || submitDisabled"><LoaderCircle v-if="busy" class="spin" :size="17" />{{ busy ? 'Guardando…' : submitLabel }}</button>
             </footer>
         </form>
     </dialog>

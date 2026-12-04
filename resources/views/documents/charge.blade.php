@@ -5,7 +5,7 @@
     $categories = ['sector_fixed' => 'Gastos fijos Sector C', 'sector_variable' => 'Gastos variables Sector C', 'common_fixed' => 'Gastos comunes fijos', 'common_variable' => 'Gastos comunes variables'];
     $units = $period?->units_count ?: 1;
 @endphp
-<h2>Aviso de cobro {{ $period?->month ?? 'Saldo inicial' }}</h2>
+<h2>{{ $period ? 'Anticipo mensual · '.$period->month : 'Aviso de saldo inicial' }}</h2>
 <p>Documento {{ str_pad($charge->id, 6, '0', STR_PAD_LEFT) }} · Emitido {{ $charge->charged_on->format('d/m/Y') }}</p>
 <p><strong>TH {{ $code }}</strong> · {{ $owners }}</p>
 <table>
@@ -24,11 +24,11 @@
     <tr><td>Fondo de reserva {{ $period->reserve_basis_points / 100 }} %</td><td class="number">{{ $money($period->reserve_usd_cents) }}</td><td class="number">{{ $money($charge->reserve_usd_cents) }}</td></tr>
     <tr><td>Ajuste global de redondeo del reparto</td><td class="number">{{ $money($period->rounding_adjustment_usd_cents) }}</td><td></td></tr>
     @endif
-    <tr class="total"><td>Cuota de este aviso</td><td class="number">{{ $period ? $money($period->total_usd_cents + $period->rounding_adjustment_usd_cents) : '' }}</td><td class="number">USD {{ $money($charge->principal_usd_cents + $charge->reserve_usd_cents) }}</td></tr>
+    <tr class="total"><td>{{ $period ? 'Total a distribuir / Alícuota por TH' : 'Saldo inicial' }}</td><td class="number">{{ $period ? $money($period->total_usd_cents + $period->rounding_adjustment_usd_cents) : '' }}</td><td class="number">USD {{ $money($charge->principal_usd_cents + $charge->reserve_usd_cents) }}</td></tr>
     </tbody>
 </table>
 @if($balance !== null)
-<p style="margin-top:12px">Saldo de la cuenta al emitir este aviso <strong>USD {{ $money($balance) }}</strong>. Los importes negativos representan saldo a favor.</p>
+<p style="margin-top:12px">{{ $balance < 0 ? 'Saldo a favor' : 'Deuda total del TH' }} al emitir este aviso <strong>USD {{ $money(abs($balance)) }}</strong>.</p>
 @endif
 <p class="notes">{{ $settings['bank_instructions'] ?? '' }}</p>
 <p>La transferencia se realiza en bolívares a la tasa BCV aplicable en la fecha del pago. Conserva la referencia bancaria.</p>

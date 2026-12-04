@@ -13,6 +13,7 @@ use App\Models\FinancialPeriod;
 use App\Models\FundOpening;
 use App\Models\Occupancy;
 use App\Models\Payment;
+use App\Models\PaymentSubmission;
 use App\Models\PeriodItem;
 use App\Models\Person;
 use App\Models\Property;
@@ -26,6 +27,7 @@ class WorkspaceController extends Controller
     public function __invoke(Request $request, FinanceService $finance): JsonResponse
     {
         $user = $request->user();
+        abort_if($user->role === 'resident', 403);
         $global = $user->hasGlobalPropertyAccess();
         $properties = Property::query()->when(! $global, fn ($query) => $query->whereIn('id', $user->property_ids ?? []))->orderBy('code')->get();
         $ids = $properties->modelKeys();
@@ -60,8 +62,9 @@ class WorkspaceController extends Controller
             'periods' => $canViewFinance || $canViewReport ? $periods : [],
             'items' => $canViewFinance || $canViewReport ? $items : [],
             'templates' => $user->allows('finance.manage') ? ExpenseTemplate::orderBy('description')->get() : [],
-            'banks' => $user->allows('treasury.view') || $user->allows('payments.manage') ? BankAccount::all() : [],
-            'payments' => $user->allows('payments.view') && $global ? Payment::latest('paid_on')->get() : [],
+            'banks' => $user->allows('treasury.view') ? BankAccount::all() : ($user->allows('payments.view') ? BankAccount::all(['id', 'name', 'active']) : []),
+            'payments' => $user->allows('payments.view') ? Payment::query()->when(! $global, fn ($query) => $query->has('credits')->whereDoesntHave('credits', fn ($credits) => $credits->whereNotIn('property_id', $ids)))->latest('paid_on')->get() : [],
+            'submissions' => $user->allows('payments.view') ? PaymentSubmission::whereIn('property_id', $ids)->with(['payment:id,status', 'resident:id,name'])->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->latest('id')->get() : [],
             'expenses' => $user->allows('treasury.view') ? Expense::latest('paid_on')->get() : [],
             'charges' => $canViewFinance ? Charge::whereIn('property_id', $ids)->orderByDesc('charged_on')->get() : [],
             'rates' => ExchangeRate::orderByDesc('date')->limit(90)->get(),

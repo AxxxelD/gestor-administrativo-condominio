@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Http\Controllers\DocumentController;
 use App\Models\Charge;
 use App\Models\Delivery;
+use App\Models\PropertyCredit;
+use App\Models\Setting;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -37,13 +39,18 @@ class SendCondominiumEmail implements ShouldQueue
         }
         try {
             $pdf = null;
+            $filename = 'aviso-'.$delivery->charge_id.'.pdf';
             if ($delivery->charge_id) {
                 $pdf = Pdf::loadView('documents.charge', DocumentController::chargeData(Charge::findOrFail($delivery->charge_id)))->setPaper('a4')->output();
+            } elseif ($delivery->property_credit_id) {
+                $credit = PropertyCredit::with('property', 'payment')->findOrFail($delivery->property_credit_id);
+                $pdf = Pdf::loadView('documents.receipt', ['credit' => $credit, 'settings' => Setting::values()])->setPaper('a4')->output();
+                $filename = 'recibo-'.$credit->id.'.pdf';
             }
-            Mail::send('emails.delivery', ['delivery' => $delivery], function ($message) use ($delivery, $pdf): void {
+            Mail::send('emails.delivery', ['delivery' => $delivery], function ($message) use ($delivery, $pdf, $filename): void {
                 $message->to($delivery->recipient)->subject($delivery->subject);
                 if ($pdf !== null) {
-                    $message->attachData($pdf, 'aviso-'.$delivery->charge_id.'.pdf', ['mime' => 'application/pdf']);
+                    $message->attachData($pdf, $filename, ['mime' => 'application/pdf']);
                 }
             });
             $delivery->update(['status' => 'sent', 'sent_at' => now(), 'error' => null]);

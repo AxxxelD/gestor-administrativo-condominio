@@ -465,6 +465,26 @@ svg {
     margin-bottom: 27px;
 }
 
+.resident-workspace {
+    max-width: 1180px;
+}
+
+.account-access {
+    min-height: 100svh;
+}
+
+.resident-workspace > .panel, .payment-reports {
+    margin-bottom: 22px;
+}
+
+.resident-workspace .statement-summary {
+    padding: 0 23px;
+}
+
+.bank-instructions {
+    white-space: pre-line;
+}
+
 .page-heading h1 + p {
     margin-top: 9px;
     font-size: .81rem;

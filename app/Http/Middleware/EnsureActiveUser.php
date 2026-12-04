@@ -16,7 +16,7 @@ class EnsureActiveUser
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->user()?->active) {
+        if (! $request->user()?->active || $request->user()->activation_pending) {
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

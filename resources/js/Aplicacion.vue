@@ -7,12 +7,15 @@ import {
     Trash2, Users, Wallet, X,
 } from '@lucide/vue';
 import DialogoFormulario from './components/DialogoFormulario.vue';
+import PortalResidente from './components/PortalResidente.vue';
+import AccesoCuenta from './components/AccesoCuenta.vue';
+import ReportesDePago from './components/ReportesDePago.vue';
 import { api, decimalAmount, displayDate, displayMonth, formatMoney, localDate } from './api';
 
 const navigation = [
     { id: 'home', label: 'Inicio', icon: Home },
     { id: 'community', label: 'Comunidad', icon: Building2, permission: 'community.view' },
-    { id: 'periods', label: 'Períodos', icon: CalendarDays, permission: 'finance.view' },
+    { id: 'periods', label: 'Anticipos', icon: CalendarDays, permission: 'finance.view' },
     { id: 'payments', label: 'Pagos', icon: ArrowDownLeft, permission: 'payments.view' },
     { id: 'treasury', label: 'Gastos y bancos', icon: Wallet, permission: 'treasury.view' },
     { id: 'documents', label: 'Documentos', icon: FileText, permission: 'reports.view' },
@@ -26,7 +29,8 @@ const categories = {
 };
 const occupancyLabels = { occupied: 'Ocupado', rented: 'Alquilado', vacant: 'Desocupado' };
 const relationshipLabels = { owner: 'Propietario', tenant: 'Inquilino', resident: 'Residente' };
-const roleLabels = { superuser: 'Superusuario', admin: 'Administrador', user: 'Usuario' };
+const roleLabels = { admin: 'Administrador', assistant: 'Asistente', resident: 'Residente' };
+const accessPage = window.location.pathname === '/acceso';
 const fundLabels = { operating: 'Operativo', reserve: 'Reserva', provision: 'Provisión' };
 const activityLabels = {
     create: 'Creación', update: 'Actualización', save: 'Registro guardado', delete: 'Retiro de borrador',
@@ -43,7 +47,7 @@ const entityLabels = {
 const permissionLabels = {
     'community.view': 'Consultar comunidad', 'community.manage': 'Gestionar comunidad',
     'finance.view': 'Consultar períodos', 'finance.manage': 'Gestionar períodos y cuotas',
-    'payments.view': 'Consultar pagos', 'payments.manage': 'Registrar y anular pagos',
+    'payments.view': 'Consultar pagos', 'payments.manage': 'Registrar y verificar pagos',
     'treasury.view': 'Consultar gastos y bancos', 'treasury.manage': 'Gestionar gastos y fondos',
     'reports.view': 'Consultar documentos', 'communications.manage': 'Enviar correos',
     'users.manage': 'Administrar usuarios', 'settings.manage': 'Modificar configuración',
@@ -74,7 +78,7 @@ const statement = ref(null);
 const attachmentFile = ref(null);
 const workspace = reactive({
     dashboard: {}, properties: [], people: [], occupancies: [], periods: [], items: [],
-    banks: [], payments: [], expenses: [], templates: [], rates: [], settings: {},
+    banks: [], payments: [], submissions: [], expenses: [], templates: [], rates: [], settings: {},
     charges: [], deliveries: [], fund_openings: [], audit: [], mail_mode: 'log',
 });
 
@@ -266,12 +270,14 @@ function openCommunication(period = null) {
 
 function openUser(account = null) {
     openDialog('user', account ? 'Editar usuario' : 'Agregar usuario', `/api/users${account ? `/${account.id}` : ''}`, {
-        name: account?.name ?? '', email: account?.email ?? '', password: '', role: account?.role ?? 'user', active: account?.active ?? true,
+        name: account?.name ?? '', email: account?.email ?? '', role: account?.role ?? 'assistant', active: account?.active ?? true,
+        manages_administrators: account?.manages_administrators ?? false,
         permissions: [...(account?.permissions ?? [])], property_ids: [...(account?.property_ids ?? [])],
-    }, { method: account ? 'PUT' : 'POST', wide: true });
+    }, { method: account ? 'PUT' : 'POST', wide: true, pending: account?.activation_pending, submitLabel: account ? 'Guardar' : 'Crear invitación' });
 }
 
 async function loadWorkspace() {
+    if (user.value?.role === 'resident') return;
     const data = await api('/api/workspace');
     Object.assign(workspace, data);
     if (data.user) user.value = data.user;
@@ -341,7 +347,7 @@ async function saveDialog() {
     dialogError.value = '';
     fieldErrors.value = {};
     let payload = JSON.parse(JSON.stringify(form));
-    if (dialog.value.kind === 'user' && !payload.password) delete payload.password;
+    if (dialog.value.kind === 'user' && payload.role === 'resident') delete payload.email;
     if (payload.ends_on === '') payload.ends_on = null;
     if (payload.period_item_id === '') delete payload.period_item_id;
     if (payload.period_id === '') delete payload.period_id;
@@ -359,6 +365,7 @@ async function saveDialog() {
         if (dialog.value.kind === 'period') selectedPeriodId.value = result.id;
         notice.value = result.message ?? 'La información se guardó correctamente.';
         dialog.value = null;
+        if (result.invitation_url) openDialog('invitation', 'Invitación del residente', '', { url: result.invitation_url }, { readonly: true });
         await loadWorkspace();
         if (page.value === 'users') await loadUsers();
     } catch (failure) {
@@ -392,18 +399,21 @@ async function fetchRate() {
     dialogError.value = '';
     loadingRate.value = true;
     const requestedDate = form.paid_on;
+    const currentDialog = dialog.value;
     try {
         const data = await api(`/api/rates/${requestedDate}`);
-        if (requestedDate !== form.paid_on || !['payment', 'expense'].includes(dialog.value?.kind)) return;
+        if (requestedDate !== form.paid_on || dialog.value !== currentDialog) return;
         const rate = data.rate ?? data;
         form.rate = Number(rate.rate_micros) / 1000000;
         form.rate_date = form.paid_on;
         form.rate_source = rate.source ?? 'BCV';
         form.rate_reference_date = rate.reference_date ?? form.paid_on;
     } catch (failure) {
-        dialogError.value = `${failure.message} Puedes registrar la tasa y su fuente en este formulario.`;
+        if (requestedDate === form.paid_on && dialog.value === currentDialog) {
+            dialogError.value = can('finance.manage') ? failure.message : 'No se pudo consultar la tasa. Reintenta o solicítala a la administración.';
+        }
     } finally {
-        loadingRate.value = false;
+        if (requestedDate === form.paid_on && dialog.value === currentDialog) loadingRate.value = false;
     }
 }
 
@@ -423,17 +433,20 @@ watch(() => [form.amount_bs, form.rate], () => {
     }
 });
 
-watch(() => form.paid_on, (date, previousDate) => {
-    if (!date || date === previousDate || !['payment', 'expense'].includes(dialog.value?.kind)) return;
+watch(() => [form.paid_on, dialog.value], ([date, currentDialog]) => {
+    loadingRate.value = false;
+    if (!date || !['payment', 'expense'].includes(currentDialog?.kind)) return;
 
     const storedRate = workspace.rates.find((rate) => rate.date?.slice(0, 10) === date);
     form.rate_date = date;
     form.rate = storedRate ? Number(storedRate.rate_micros) / 1000000 : '';
     form.rate_source = storedRate?.source ?? '';
     form.rate_reference_date = storedRate?.reference_date ?? date;
+    if (!storedRate && date <= localDate()) fetchRate();
 });
 
 onMounted(async () => {
+    if (accessPage) return;
     try {
         const data = await api('/api/me');
         user.value = data.user;
@@ -447,7 +460,8 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div v-if="loading" class="initial-loading" role="status">
+    <AccesoCuenta v-if="accessPage" />
+    <div v-else-if="loading" class="initial-loading" role="status">
         <LoaderCircle class="spin" :size="28" />
         <span>
             Cargando el condominio…
@@ -539,11 +553,12 @@ onMounted(async () => {
                 </button>
                 <p class="login-help">
                     <ShieldCheck :size="16" />
-                    El acceso es asignado por la administración.
+                    <a href="/acceso">Recuperar mi contraseña</a>
                 </p>
             </form>
         </section>
     </main>
+    <PortalResidente v-else-if="user.role === 'resident'" :user="user" :session-error="error" @logout="signOut" />
     <div v-else class="app-shell">
         <button v-if="mobileMenu" class="menu-overlay" aria-label="Cerrar menú" @click="mobileMenu = false">
         </button>
@@ -1215,7 +1230,7 @@ onMounted(async () => {
                                 CUOTAS Y COBRANZA
                             </p>
                             <h1>
-                                Períodos
+                                Anticipos mensuales
                             </h1>
                             <p class="muted">
                                 Prepara los conceptos del mes y revisa el reparto antes de emitir.
@@ -1272,7 +1287,7 @@ onMounted(async () => {
                             <article class="stat-card accent">
                                 <div class="stat-top">
                                     <span>
-                                        Cuota por TH
+                                        Alícuota por TH
                                     </span>
                                 </div>
                                 <strong>
@@ -1428,7 +1443,7 @@ onMounted(async () => {
                                     @click="runAction(`/api/periods/${selectedPeriod.id}/issue`, 'Se incorporarán las cuotas de este período a los estados de cuenta. ¿Confirmar la emisión?')"
                                 >
                                     <Send :size="17" />
-                                    Emitir cuotas
+                                    Publicar anticipo
                                 </button>
                                 <button
                                     v-else-if="can('reports.view')"
@@ -1469,7 +1484,7 @@ onMounted(async () => {
                                 INGRESOS DEL CONDOMINIO
                             </p>
                             <h1>
-                                Pagos recibidos
+                                Pagos
                             </h1>
                             <p class="muted">
                                 Transferencias en bolívares y su aplicación a las cuentas en dólares.
@@ -1480,7 +1495,9 @@ onMounted(async () => {
                             Registrar pago
                         </button>
                     </div>
+                    <ReportesDePago :reports="workspace.submissions" :properties="workspace.properties" :banks="workspace.banks" :can-review="can('payments.manage')" @reviewed="message => { notice = message; refresh(); }" />
                     <section class="panel">
+                        <div class="panel-heading"><h2>Pagos acreditados y anulados</h2></div>
                         <div class="table-scroll">
                             <table>
                                 <thead>
@@ -1545,7 +1562,6 @@ onMounted(async () => {
                                         <td>
                                             <div class="row-actions">
                                                 <a
-                                                    v-if="can('reports.view')"
                                                     :href="`/documents/payments/${payment.id}`"
                                                     target="_blank"
                                                     rel="noopener"
@@ -2185,7 +2201,7 @@ onMounted(async () => {
                         </div>
                         <button class="button primary" @click="openUser()">
                             <Plus :size="18" />
-                            Agregar usuario
+                            Invitar persona
                         </button>
                     </div>
                     <section class="panel">
@@ -2227,20 +2243,23 @@ onMounted(async () => {
                                         </td>
                                         <td>
                                             <span class="badge" :class="account.active ? 'green' : 'neutral'">
-                                                {{ account.active ? 'Habilitado' : 'Deshabilitado' }}
+                                                {{ !account.active ? 'Deshabilitado' : account.activation_pending ? 'Por activar' : 'Habilitado' }}
                                             </span>
                                         </td>
                                         <td>
-                                            {{ account.role === 'user' ? `${account.permissions?.length ?? 0} permisos` : 'Administración' }}
+                                            {{ account.role === 'resident' ? 'Portal del residente' : account.role === 'assistant' ? `${account.permissions?.length ?? 0} permisos` : 'Administración' }}
                                         </td>
                                         <td>
                                             <button
-                                                v-if="user.role === 'superuser' || account.role !== 'superuser'"
                                                 class="icon-button"
                                                 :aria-label="`Editar ${account.name}`"
                                                 @click="openUser(account)"
                                             >
                                                 <Pencil :size="16" />
+                                            </button>
+                                            <button v-if="account.activation_pending && account.active" class="button secondary"
+                                                @click="openDialog('reinvite', 'Renovar invitación', `/api/users/${account.id}/invite`, { name: account.name }, { submitLabel: 'Enviar invitación' })">
+                                                {{ account.role === 'resident' ? 'Renovar enlace' : 'Reenviar invitación' }}
                                             </button>
                                         </td>
                                     </tr>
@@ -2502,9 +2521,9 @@ onMounted(async () => {
                     <input v-model="form.rate" type="number" step="0.000001" min="0.000001" :readonly="!can('finance.manage')" required />
                 </label>
                 <div class="rate-action">
-                    <button v-if="can('finance.view')" type="button" class="button secondary" :disabled="loadingRate" @click="fetchRate">
+                    <button type="button" class="button secondary" :disabled="loadingRate" @click="fetchRate">
                         <RefreshCw :size="16" :class="{ spin: loadingRate }" />
-                        {{ loadingRate ? 'Consultando…' : 'Consultar tasa del día' }}
+                        {{ loadingRate ? 'Consultando…' : 'Consultar tasa de esta fecha' }}
                     </button>
                 </div>
                 <label class="full-width">
@@ -2777,42 +2796,31 @@ onMounted(async () => {
                 </div>
             </fieldset>
         </div>
+        <p v-if="dialog.kind === 'reinvite'">Se emitirá una invitación para {{ form.name }}.</p>
+        <div v-if="dialog.kind === 'invitation'" class="form-grid">
+            <label class="full-width">Enlace de un solo uso · 72 horas
+                <input :value="form.url" readonly @focus="$event.target.select()" />
+            </label>
+            <p class="full-width">Copia el enlace y entrégalo por un canal privado después de verificar que la persona corresponde al TH.</p>
+        </div>
         <div v-if="dialog.kind === 'user'" class="form-grid">
             <label>
                 Nombre
                 <input v-model="form.name" required autocomplete="off" />
             </label>
-            <label>
+            <label v-if="form.role !== 'resident'">
                 Correo electrónico
-                <input v-model="form.email" type="email" required autocomplete="off" />
-            </label>
-            <label>
-                Contraseña
-                <span v-if="dialog.method === 'PUT'" class="optional">
-                    opcional
-                </span>
-                <input
-                    v-model="form.password"
-                    type="password"
-                    minlength="10"
-                    :required="dialog.method === 'POST'"
-                    autocomplete="new-password"
-                />
-                <span class="form-help">
-                    Al menos 10 caracteres.
-                </span>
+                <input v-model="form.email" type="email" required :readonly="dialog.method === 'PUT' && !dialog.pending" autocomplete="off" />
             </label>
             <label>
                 Rol
-                <select v-model="form.role">
-                    <option value="user">
-                        Usuario
+                <select v-model="form.role" :disabled="dialog.pending">
+                    <option value="assistant">
+                        Asistente
                     </option>
-                    <option value="admin">
+                    <option value="resident">Residente</option>
+                    <option v-if="user.manages_administrators || form.role === 'admin'" value="admin">
                         Administrador
-                    </option>
-                    <option v-if="user.role === 'superuser'" value="superuser">
-                        Superusuario
                     </option>
                 </select>
             </label>
@@ -2820,7 +2828,11 @@ onMounted(async () => {
                 <input v-model="form.active" type="checkbox" />
                 Cuenta habilitada
             </label>
-            <fieldset v-if="form.role === 'user'" class="full-width">
+            <p v-if="dialog.method === 'POST'" class="form-help full-width">{{ form.role === 'resident' ? 'El residente indicará su correo al abrir la invitación de su TH.' : 'La persona recibirá por correo un enlace para elegir su contraseña.' }}</p>
+            <label v-if="form.role === 'admin' && user.manages_administrators" class="checkbox-label full-width">
+                <input v-model="form.manages_administrators" type="checkbox" /> Puede gestionar otras cuentas de administrador
+            </label>
+            <fieldset v-if="form.role === 'assistant'" class="full-width">
                 <legend>
                     Permisos
                 </legend>
@@ -2831,7 +2843,7 @@ onMounted(async () => {
                     </label>
                 </div>
             </fieldset>
-            <fieldset v-if="form.role === 'user'" class="full-width">
+            <fieldset v-if="['assistant', 'resident'].includes(form.role)" class="full-width">
                 <legend>
                     Inmuebles asignados
                 </legend>

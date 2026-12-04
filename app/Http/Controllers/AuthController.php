@@ -31,6 +31,7 @@ class AuthController extends Controller
             'email' => Str::lower($credentials['email']),
             'password' => $credentials['password'],
             'active' => true,
+            'activation_pending' => false,
         ], $request->boolean('remember'))) {
             RateLimiter::hit($key, 60);
 

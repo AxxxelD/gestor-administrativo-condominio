@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Charge;
 use App\Models\Payment;
 use App\Models\Property;
+use App\Models\PropertyCredit;
 use App\Models\Setting;
 use App\Services\FinanceService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -15,7 +16,9 @@ class DocumentController extends Controller
 {
     public function charge(Request $request, Charge $charge): Response
     {
-        abort_unless($request->user()->allows('finance.view') && $request->user()->canAccessProperty($charge->property_id), 403);
+        $user = $request->user();
+        $published = $user->role === 'resident' && $charge->period?->status === 'issued';
+        abort_unless(($published || $user->allows('finance.view')) && $user->canAccessProperty($charge->property_id), 403);
 
         return Pdf::loadView('documents.charge', self::chargeData($charge))->setPaper('a4')->download('aviso-'.$charge->id.'.pdf');
     }
@@ -49,9 +52,19 @@ class DocumentController extends Controller
 
     public function statement(Request $request, Property $property, FinanceService $finance): Response
     {
-        abort_unless($request->user()->allows('finance.view') && $request->user()->canAccessProperty($property->id), 403);
+        $user = $request->user();
+        abort_unless(($user->role === 'resident' || $user->allows('finance.view')) && $user->canAccessProperty($property->id), 403);
         $state = $finance->propertyStatement($property);
 
         return Pdf::loadView('documents.statement', ['state' => $state, 'property' => $property, 'settings' => Setting::values()])->setPaper('a4')->download('estado-'.$property->code.'.pdf');
+    }
+
+    public function receipt(Request $request, PropertyCredit $credit): Response
+    {
+        $user = $request->user();
+        abort_unless(($user->role === 'resident' || $user->allows('payments.view')) && $user->canAccessProperty($credit->property_id), 403);
+        abort_unless($credit->payment_id, 404);
+
+        return Pdf::loadView('documents.receipt', ['credit' => $credit->load('property', 'payment'), 'settings' => Setting::values()])->setPaper('a4')->download('recibo-'.$credit->id.'.pdf');
     }
 }

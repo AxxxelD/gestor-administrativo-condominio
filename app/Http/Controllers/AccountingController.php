@@ -16,6 +16,7 @@ use App\Models\Setting;
 use App\Services\ExchangeRateService;
 use App\Services\FinanceService;
 use App\Services\Money;
+use App\Services\PaymentReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -169,7 +170,7 @@ class AccountingController extends Controller
         return response()->json($bank, 201);
     }
 
-    public function payment(Request $request, FinanceService $finance): JsonResponse
+    public function payment(Request $request, FinanceService $finance, PaymentReportService $reports): JsonResponse
     {
         $this->permit($request, 'payments.manage');
         $data = $this->transferData($request);
@@ -180,8 +181,11 @@ class AccountingController extends Controller
             abort_unless($request->user()->canAccessProperty((int) $split['property_id']), 403);
             $data['splits'][] = ['property_id' => (int) $split['property_id'], 'amount_usd_cents' => Money::parse((string) $split['amount_usd'])];
         }
-        $payment = DB::transaction(function () use ($finance, $data, $request): Payment {
+        $payment = DB::transaction(function () use ($finance, $data, $request, $reports): Payment {
             $payment = $finance->recordPayment($data, $request->user()->id);
+            if ($payment->wasRecentlyCreated) {
+                $reports->notifyProperties($payment, $request->user()->id);
+            }
             AuditLog::record('payment', $payment, ['rate_date' => $request->input('paid_on'), 'rate_source' => $request->input('rate_source', 'Registro autorizado')]);
 
             return $payment;
@@ -233,10 +237,11 @@ class AccountingController extends Controller
 
     public function rate(Request $request, string $date, ExchangeRateService $rates): JsonResponse
     {
-        $this->permit($request, 'finance.view');
+        $user = $request->user();
+        abort_unless($user->role === 'resident' || $user->allows('finance.view') || $user->allows('payments.manage') || $user->allows('treasury.manage'), 403);
         validator(['date' => $date], ['date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today']])->validate();
 
-        return response()->json($rates->lookup($date));
+        return response()->json($rates->lookup($date)->only(['date', 'rate_micros', 'source', 'reference_date']));
     }
 
     public function saveRate(Request $request): JsonResponse
