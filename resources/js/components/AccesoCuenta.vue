@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue';
 import {
-    AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, KeyRound,
+    AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound,
     LoaderCircle, MailCheck, ShieldCheck,
 } from '@lucide/vue';
+import MarcaCondominio from './MarcaCondominio.vue';
+import IlustracionTerrazas from './IlustracionTerrazas.vue';
 import { api } from '../api';
 
 const params = new URLSearchParams(window.location.hash.slice(1));
@@ -13,6 +15,8 @@ const email = ref(params.get('email') ?? '');
 if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
 const password = ref('');
 const confirmation = ref('');
+const showPassword = ref(false);
+const showConfirmation = ref(false);
 const busy = ref(false);
 const message = ref('');
 const error = ref('');
@@ -57,16 +61,7 @@ async function submit() {
 <template>
     <div class="login-screen account-access">
         <section class="login-intro">
-            <a class="brand" href="/login" aria-label="Terrazas del Atlántico">
-                <span class="brand-symbol">
-                    <Building2 :size="25" aria-hidden="true" />
-                </span>
-                <span>
-                    Terrazas
-                    <br>
-                    <small>DEL ATLÁNTICO</small>
-                </span>
-            </a>
+            <MarcaCondominio href="/login" size="lg" />
             <div class="login-message">
                 <span class="eyebrow">ACCESO SEGURO · SECTOR C</span>
                 <h1>
@@ -75,12 +70,7 @@ async function submit() {
                 <p>
                     Gestiona tus avisos de cobro, reporta transferencias y consulta tu estado de cuenta en un solo lugar.
                 </p>
-                <div class="login-illustration" aria-hidden="true">
-                    <div class="building building-one" />
-                    <div class="building building-two" />
-                    <div class="building building-three" />
-                    <div class="ground" />
-                </div>
+                <IlustracionTerrazas />
             </div>
             <p class="login-footer">
                 Gestión del condominio · Terrazas del Atlántico
@@ -118,29 +108,53 @@ async function submit() {
                     <template v-if="token">
                         <label>
                             Contraseña
-                            <input
-                                v-model="password"
-                                type="password"
-                                minlength="12"
-                                maxlength="72"
-                                autocomplete="new-password"
-                                placeholder="Mínimo 12 caracteres"
-                                required
-                            >
+                            <div class="password-field">
+                                <input
+                                    v-model="password"
+                                    :type="showPassword ? 'text' : 'password'"
+                                    minlength="12"
+                                    maxlength="72"
+                                    autocomplete="new-password"
+                                    placeholder="Mínimo 12 caracteres"
+                                    required
+                                >
+                                <button
+                                    type="button"
+                                    class="icon-button password-toggle"
+                                    :aria-label="showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+                                    :aria-pressed="String(showPassword)"
+                                    @click="showPassword = !showPassword"
+                                >
+                                    <EyeOff v-if="showPassword" :size="17" aria-hidden="true" />
+                                    <Eye v-else :size="17" aria-hidden="true" />
+                                </button>
+                            </div>
                             <span class="form-help">Usa al menos 12 caracteres combinando letras y números.</span>
                         </label>
                         <label>
                             Confirmar contraseña
-                            <input
-                                v-model="confirmation"
-                                type="password"
-                                minlength="12"
-                                maxlength="72"
-                                autocomplete="new-password"
-                                placeholder="Repite tu contraseña"
-                                :aria-invalid="passwordsMismatch ? 'true' : undefined"
-                                required
-                            >
+                            <div class="password-field">
+                                <input
+                                    v-model="confirmation"
+                                    :type="showConfirmation ? 'text' : 'password'"
+                                    minlength="12"
+                                    maxlength="72"
+                                    autocomplete="new-password"
+                                    placeholder="Repite tu contraseña"
+                                    :aria-invalid="passwordsMismatch ? 'true' : undefined"
+                                    required
+                                >
+                                <button
+                                    type="button"
+                                    class="icon-button password-toggle"
+                                    :aria-label="showConfirmation ? 'Ocultar confirmación' : 'Mostrar confirmación'"
+                                    :aria-pressed="String(showConfirmation)"
+                                    @click="showConfirmation = !showConfirmation"
+                                >
+                                    <EyeOff v-if="showConfirmation" :size="17" aria-hidden="true" />
+                                    <Eye v-else :size="17" aria-hidden="true" />
+                                </button>
+                            </div>
                             <span v-if="passwordsMismatch" class="field-error">Las contraseñas no coinciden.</span>
                         </label>
                     </template>

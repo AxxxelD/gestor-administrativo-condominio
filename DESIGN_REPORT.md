@@ -71,3 +71,39 @@ Auditoría automatizada sobre **34 pares** de `:root` (`0` fallos):
    - Abrir cualquier `DialogoFormulario`, comprobar foco inicial automático, cierre por `Escape`/backdrop y retorno del foco al botón que lo abrió.
 4. **Flujos de acceso y residente**: Revisar `/login`, `/acceso`, `/acceso#invitacion=...`, `/acceso#token=...` y el portal de residente (`PortalResidente.vue`) con estados vacío, cargando, error y transferencia reportada.
 5. **Preferencia de movimiento y PDFs**: Activar `prefers-reduced-motion: reduce` en DevTools para confirmar ausencia de transiciones/animaciones, y descargar un aviso de cobro y estado de cuenta PDF para confirmar la nueva paleta en DomPDF.
+
+---
+
+## 7. Segunda Iteración — Identidad Gráfica, UX Operativa y PDFs
+
+### 7.1 Tipografía Propia 100 % Offline
+- Alojamiento local bajo licencia **SIL OFL 1.1** en `public/fonts/` (`plus-jakarta-sans-latin.woff2`, `plus-jakarta-sans-latin-ext.woff2`, `newsreader-latin-500.woff2`, `newsreader-latin-600.woff2`, `newsreader-latin-ext-500.woff2`, `newsreader-latin-ext-600.woff2`, más `LICENSE-OFL.txt`).
+- Preload de las fuentes principales en `resources/views/app.blade.php` y declaraciones `@font-face` (`font-display: fallback`) en `resources/css/app.css`.
+- Emparejamiento tipográfico: `Newsreader` (`--font-display`) para titulares editoriales (`h1`, `.brand-title`, `.login-form h1/h2`) y `Plus Jakarta Sans` (`--font-sans` + `tabular-nums`) para UI, KPIs y tablas financieras.
+
+### 7.2 Marca Gráfica a Medida (Isotipo SVG + Favicon)
+- Nuevo favicon vectorial en `public/favicon.svg` (`36×36`, terrazas escalonadas y línea de horizonte del Atlántico en `#e7ec9d` sobre `#183f36`).
+- Nuevo componente reutilizable `resources/js/components/MarcaCondominio.vue` integrado en `Aplicacion.vue`, `AccesoCuenta.vue` y `PortalResidente.vue`.
+- Nueva ilustración arquitectónica SVG `resources/js/components/IlustracionTerrazas.vue` en la pantalla dividida de acceso y recuperación.
+
+### 7.3 Modal de Confirmación Propio y Visor de Comprobantes en `ReportesDePago.vue`
+- Añadida prop `submitTone` (`'primary' | 'danger'`) en `DialogoFormulario.vue`.
+- Eliminado `window.confirm()` en `Aplicacion.vue`; reemplazado por modal de confirmación propio (`requestConfirm` / `executeConfirm`) con tabla resumen de impacto (retirar concepto, publicar anticipo, reenviar correo).
+- `ReportesDePago.vue`: badge de pendientes en cabecera, columna `Importe` alineada con `.numeric`, badges con icono (incluyendo `danger` para rechazados), empty state enriquecido y modal de 2 columnas (`.review-layout`) con **vista previa embebida de la captura** (`/api/payment-submissions/{id}/proof`) y fallback si expiró.
+
+### 7.4 Dashboard Accionable y Escaneo de Datos
+- **Inicio (`Aplicacion.vue`)**: banner accionable cuando hay transferencias pendientes de verificar (`Revisar pagos`) y medidor de tasa de solvencia del sector (`.solvency-meter`) en el panel *La comunidad*, además de color semántico en montos de últimos movimientos.
+- **Filtros, ordenamiento y paginación**:
+  - `Comunidad → Inmuebles`: chips de filtro con conteos (`Todos`, `Con deuda`, `Solventes`, `Alquilados`, `Inactivos`) y ordenamiento (`Código TH`, `Mayor deuda`, `Mayor saldo a favor`).
+  - `Pagos`, `Gastos pagados`, `Avisos de cobro` y `Correos`: filtros combinables (texto, cuenta bancaria, mes/período, fondo, estado) y paginación cliente (`25` / `30` registros por página).
+
+### 7.5 Documentos PDF (DomPDF-Safe)
+- Refinamiento de `resources/views/documents/layout.blade.php`, `charge.blade.php`, `statement.blade.php`, `payment.blade.php` y `receipt.blade.php` usando exclusivamente tablas HTML, hex estáticos y `DejaVu Serif` / `DejaVu Sans` (cero `var()`, `flex`, `grid`, `gap` o `calc()`): cabecera con barra lateral lima, bloque `.doc-meta`, cajas `.summary-box`, subtotales `.subtotal` y estados semánticos.
+
+### 7.6 Verificación de la Segunda Iteración
+- **`npm run build`**: Exitoso (`app-BAbViGW-.css` 108.32 kB, `app-D9qMh7Bn.js` 211.51 kB en 732 ms).
+- **Activos offline y estáticos**: 6 `.woff2` verificados con cabecera `wOF2`, `favicon.svg` presente y servidos con `200 OK` por `http://127.0.0.1:8000`, `0` hex fuera de `:root`, `0` ocurrencias de `window.confirm`, `0` propiedades no soportadas en DomPDF.
+- **Render real DomPDF (`php` en memoria)**: `documents.charge`, `documents.statement`, `documents.payment` y `documents.receipt` generaron PDFs válidos (`%PDF-`, ~1.12 MB cada uno con fuentes incrustadas).
+- **`php artisan test tests/Unit --compact`**: 5 tests y 12 assertions aprobadas.
+- **Inspección visual en Chrome DevTools**: No ejecutada automáticamente porque Chrome no tenía habilitado el puerto de depuración remota (`DevToolsActivePort` ausente); revisar manualmente en navegador las vistas `/login`, `/acceso`, dashboard autenticado, modal de revisión de comprobantes y PDFs descargados.
+

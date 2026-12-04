@@ -6,6 +6,7 @@ import {
 } from '@lucide/vue';
 import { api, displayDate, displayMonth, formatMoney, localDate } from '../api';
 import DialogoFormulario from './DialogoFormulario.vue';
+import MarcaCondominio from './MarcaCondominio.vue';
 import ReportesDePago from './ReportesDePago.vue';
 
 defineProps({ user: { type: Object, required: true }, sessionError: { type: String, default: '' } });
@@ -88,9 +89,7 @@ async function submit() {
     <main id="resident-main" tabindex="-1" class="workspace resident-workspace" :aria-busy="refreshing || undefined">
         <header class="page-heading resident-header">
             <div class="resident-brand">
-                <span class="brand-symbol" aria-hidden="true">
-                    <Building2 :size="22" />
-                </span>
+                <MarcaCondominio compact />
                 <div>
                     <p class="eyebrow">{{ data?.settings.condominium_name ?? 'Terrazas del Atlántico' }}</p>
                     <h1>Mi estado de cuenta</h1>

@@ -9,6 +9,7 @@ const props = defineProps({
     error: { type: String, default: '' },
     errors: { type: Object, default: () => ({}) },
     submitLabel: { type: String, default: 'Guardar' },
+    submitTone: { type: String, default: 'primary' },
     submitDisabled: { type: Boolean, default: false },
     wide: { type: Boolean, default: false },
     readonly: { type: Boolean, default: false },
@@ -106,7 +107,8 @@ onBeforeUnmount(() => {
                 <button
                     v-if="!readonly"
                     type="submit"
-                    class="button primary"
+                    class="button"
+                    :class="submitTone === 'danger' ? 'danger' : 'primary'"
                     :aria-busy="busy || undefined"
                     :disabled="busy || submitDisabled"
                 >
