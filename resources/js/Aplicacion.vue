@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import {
-    ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, Building2, CalendarDays,
+    AlertCircle, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, Building2, CalendarDays,
     Check, Download, FileText, Home, Leaf, LoaderCircle,
     LogOut, Mail, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Settings, ShieldCheck,
     Trash2, Users, Wallet, X,
@@ -56,9 +56,11 @@ const permissionLabels = {
 const user = ref(null);
 const loading = ref(true);
 const refreshing = ref(false);
+const loadingUsers = ref(false);
 const loadingRate = ref(false);
 const busy = ref(false);
 const mobileMenu = ref(false);
+const mobileMenuButtonRef = ref(null);
 const page = ref('home');
 const communityTab = ref('properties');
 const treasuryTab = ref('expenses');
@@ -285,10 +287,52 @@ async function loadWorkspace() {
 }
 
 async function loadUsers() {
-    const data = await api('/api/users');
-    accounts.value = data.users ?? [];
-    availablePermissions.value = data.permissions ?? Object.keys(permissionLabels);
+    loadingUsers.value = true;
+    try {
+        const data = await api('/api/users');
+        accounts.value = data.users ?? [];
+        availablePermissions.value = data.permissions ?? Object.keys(permissionLabels);
+    } finally {
+        loadingUsers.value = false;
+    }
 }
+
+function fieldError(name) {
+    const messages = fieldErrors.value?.[name];
+    return Array.isArray(messages) ? messages[0] : (messages ?? '');
+}
+
+function closeMobileMenu() {
+    mobileMenu.value = false;
+    mobileMenuButtonRef.value?.focus();
+}
+
+function onGlobalKeydown(event) {
+    if (event.key === 'Escape' && mobileMenu.value) {
+        closeMobileMenu();
+    }
+}
+
+function handleTabKeydown(event) {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    const tablist = event.currentTarget?.closest('[role="tablist"]');
+    const tabs = tablist ? [...tablist.querySelectorAll('[role="tab"]')] : [];
+    if (!tabs.length) return;
+    event.preventDefault();
+    const index = tabs.indexOf(event.currentTarget);
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    if (event.key === 'Home') nextIndex = 0;
+    if (event.key === 'End') nextIndex = tabs.length - 1;
+    tabs[nextIndex]?.focus();
+    tabs[nextIndex]?.click();
+}
+
+watch(mobileMenu, (open) => {
+    document.body.style.overflow = open ? 'hidden' : '';
+});
 
 async function refresh() {
     refreshing.value = true;
@@ -446,6 +490,7 @@ watch(() => [form.paid_on, dialog.value], ([date, currentDialog]) => {
 });
 
 onMounted(async () => {
+    window.addEventListener('keydown', onGlobalKeydown);
     if (accessPage) return;
     try {
         const data = await api('/api/me');
@@ -457,21 +502,29 @@ onMounted(async () => {
         loading.value = false;
     }
 });
+
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onGlobalKeydown);
+    document.body.style.overflow = '';
+});
 </script>
 
 <template>
     <AccesoCuenta v-if="accessPage" />
-    <div v-else-if="loading" class="initial-loading" role="status">
-        <LoaderCircle class="spin" :size="28" />
-        <span>
-            Cargando el condominio…
+    <div v-else-if="loading" class="initial-loading" role="status" aria-live="polite">
+        <span class="brand-symbol" aria-hidden="true">
+            <Building2 :size="24" />
+        </span>
+        <span class="initial-loading-row">
+            <LoaderCircle class="spin" :size="20" aria-hidden="true" />
+            <span>Cargando el condominio…</span>
         </span>
     </div>
     <main v-else-if="!user" class="login-screen">
         <section class="login-intro">
             <a class="brand" href="/" aria-label="Terrazas del Atlántico">
                 <span class="brand-symbol">
-                    <Building2 :size="25" />
+                    <Building2 :size="25" aria-hidden="true" />
                 </span>
                 <span>
                     Terrazas
@@ -509,8 +562,8 @@ onMounted(async () => {
             </p>
         </section>
         <section class="login-form-panel">
-            <form class="login-form" @submit.prevent="signIn">
-                <span class="login-icon">
+            <form class="login-form" :aria-busy="busy || undefined" @submit.prevent="signIn">
+                <span class="login-icon" aria-hidden="true">
                     <Leaf :size="25" />
                 </span>
                 <h2>
@@ -520,7 +573,8 @@ onMounted(async () => {
                     Ingresa con tu cuenta para continuar.
                 </p>
                 <div v-if="error" class="alert error" role="alert">
-                    {{ error }}
+                    <AlertCircle :size="18" aria-hidden="true" />
+                    <span class="alert-content">{{ error }}</span>
                 </div>
                 <label>
                     Correo electrónico
@@ -546,13 +600,13 @@ onMounted(async () => {
                     <input v-model="login.remember" type="checkbox" />
                     Mantener la sesión iniciada
                 </label>
-                <button class="button primary login-submit" :disabled="busy">
-                    <LoaderCircle v-if="busy" class="spin" :size="18" />
+                <button type="submit" class="button primary login-submit" :aria-busy="busy || undefined" :disabled="busy">
+                    <LoaderCircle v-if="busy" class="spin" :size="18" aria-hidden="true" />
                     {{ busy ? 'Ingresando…' : 'Iniciar sesión' }}
-                    <ArrowRight v-if="!busy" :size="18" />
+                    <ArrowRight v-if="!busy" :size="18" aria-hidden="true" />
                 </button>
                 <p class="login-help">
-                    <ShieldCheck :size="16" />
+                    <ShieldCheck :size="16" aria-hidden="true" />
                     <a href="/acceso">Recuperar mi contraseña</a>
                 </p>
             </form>
@@ -560,23 +614,34 @@ onMounted(async () => {
     </main>
     <PortalResidente v-else-if="user.role === 'resident'" :user="user" :session-error="error" @logout="signOut" />
     <div v-else class="app-shell">
-        <button v-if="mobileMenu" class="menu-overlay" aria-label="Cerrar menú" @click="mobileMenu = false">
+        <a href="#workspace-main" class="skip-link">Ir al contenido principal</a>
+        <button v-if="mobileMenu" type="button" class="menu-overlay" aria-label="Cerrar menú" @click="closeMobileMenu">
         </button>
-        <aside class="sidebar" :class="{ 'is-open': mobileMenu }">
-            <a href="#" class="brand" @click.prevent="navigate('home')">
-                <span class="brand-symbol">
-                    <Building2 :size="24" />
-                </span>
-                <span>
-                    Terrazas
-                    <br>
-                    <small>
-                        DEL ATLÁNTICO
-                    </small>
-                </span>
-            </a>
+        <aside id="app-sidebar" class="sidebar" :class="{ 'is-open': mobileMenu }">
+            <div class="sidebar-header">
+                <a href="#" class="brand" @click.prevent="navigate('home')">
+                    <span class="brand-symbol">
+                        <Building2 :size="24" aria-hidden="true" />
+                    </span>
+                    <span>
+                        Terrazas
+                        <br>
+                        <small>
+                            DEL ATLÁNTICO
+                        </small>
+                    </span>
+                </a>
+                <button
+                    type="button"
+                    class="icon-button sidebar-close-button"
+                    aria-label="Cerrar menú"
+                    @click="closeMobileMenu"
+                >
+                    <X :size="20" aria-hidden="true" />
+                </button>
+            </div>
             <div class="sidebar-context">
-                <span class="context-dot">
+                <span class="context-dot" aria-hidden="true">
                 </span>
                 Administración · Sector C
             </div>
@@ -584,26 +649,25 @@ onMounted(async () => {
                 <button
                     v-for="item in visibleNavigation"
                     :key="item.id"
+                    type="button"
                     class="nav-item"
                     :class="{ active: page === item.id }"
                     :aria-current="page === item.id ? 'page' : undefined"
                     @click="navigate(item.id)"
                 >
-                    <component :is="item.icon" :size="19" />
+                    <component :is="item.icon" :size="19" aria-hidden="true" />
                     <span>
                         {{ item.label }}
                     </span>
-                    <span
-                        v-if="item.id === 'periods' && workspace.periods.some(period => period.status === 'draft')"
-                        class="nav-dot"
-                        aria-label="Hay períodos en borrador"
-                    >
-                    </span>
+                    <template v-if="item.id === 'periods' && workspace.periods.some(period => period.status === 'draft')">
+                        <span class="nav-dot" aria-hidden="true"></span>
+                        <span class="sr-only"> — hay períodos en borrador</span>
+                    </template>
                 </button>
             </nav>
             <div class="sidebar-bottom">
                 <div class="sidebar-note">
-                    <Leaf :size="18" />
+                    <Leaf :size="18" aria-hidden="true" />
                     <span>
                         Transparencia para
                         <br>
@@ -611,7 +675,7 @@ onMounted(async () => {
                     </span>
                 </div>
                 <div class="account">
-                    <span class="avatar">
+                    <span class="avatar" aria-hidden="true">
                         {{ user.name.slice(0, 1) }}
                     </span>
                     <div>
@@ -622,8 +686,8 @@ onMounted(async () => {
                             {{ roleLabels[user.role] }}
                         </small>
                     </div>
-                    <button class="logout-button" aria-label="Cerrar sesión" @click="signOut">
-                        <LogOut :size="18" />
+                    <button type="button" class="logout-button" aria-label="Cerrar sesión" @click="signOut">
+                        <LogOut :size="18" aria-hidden="true" />
                     </button>
                 </div>
             </div>
@@ -632,16 +696,20 @@ onMounted(async () => {
             <header class="topbar">
                 <div class="topbar-location">
                     <button
+                        ref="mobileMenuButtonRef"
+                        type="button"
                         class="icon-button mobile-menu-button"
                         aria-label="Abrir menú"
+                        :aria-expanded="String(mobileMenu)"
+                        aria-controls="app-sidebar"
                         @click="mobileMenu = true"
                     >
-                        <Menu :size="22" />
+                        <Menu :size="22" aria-hidden="true" />
                     </button>
                     <span>
                         Sector C
                     </span>
-                    <span class="breadcrumb-divider">
+                    <span class="breadcrumb-divider" aria-hidden="true">
                         /
                     </span>
                     <strong>
@@ -652,37 +720,41 @@ onMounted(async () => {
                         <span v-if="workspace.settings.demo" class="badge yellow">Demostración</span>
                     <button
                         v-if="can('settings.manage')"
+                        type="button"
                         class="icon-button"
                         aria-label="Configuración del condominio"
                         @click="openSettings"
                     >
-                        <Settings :size="18" />
+                        <Settings :size="18" aria-hidden="true" />
                     </button>
                     <span class="today">
                         {{ currentDateLabel }}
                     </span>
                     <button
+                        type="button"
                         class="icon-button"
                         aria-label="Actualizar datos"
+                        :aria-busy="refreshing || undefined"
                         :disabled="refreshing"
                         @click="refresh"
                     >
-                        <RefreshCw :size="18" :class="{ spin: refreshing }" />
+                        <RefreshCw :size="18" :class="{ spin: refreshing }" aria-hidden="true" />
                     </button>
                 </div>
             </header>
-            <main class="workspace">
+            <main id="workspace-main" tabindex="-1" class="workspace" :aria-busy="refreshing || undefined">
                 <div v-if="error" class="alert error" role="alert">
-                    {{ error }}
-                    <button class="icon-button" aria-label="Cerrar aviso" @click="error = ''">
-                        <X :size="16" />
+                    <AlertCircle :size="18" aria-hidden="true" />
+                    <span class="alert-content">{{ error }}</span>
+                    <button type="button" class="icon-button" aria-label="Cerrar aviso" @click="error = ''">
+                        <X :size="16" aria-hidden="true" />
                     </button>
                 </div>
                 <div v-if="notice" class="alert success" role="status">
-                    <Check :size="18" />
-                    {{ notice }}
-                    <button class="icon-button" aria-label="Cerrar confirmación" @click="notice = ''">
-                        <X :size="16" />
+                    <Check :size="18" aria-hidden="true" />
+                    <span class="alert-content">{{ notice }}</span>
+                    <button type="button" class="icon-button" aria-label="Cerrar confirmación" @click="notice = ''">
+                        <X :size="16" aria-hidden="true" />
                     </button>
                 </div>
                 <template v-if="page === 'home'">
@@ -698,8 +770,8 @@ onMounted(async () => {
                                 Una mirada a las cuentas y la actividad de la comunidad.
                             </p>
                         </div>
-                        <button v-if="can('payments.manage')" class="button primary" @click="openPayment()">
-                            <Plus :size="18" />
+                        <button v-if="can('payments.manage')" type="button" class="button primary" @click="openPayment()">
+                            <Plus :size="18" aria-hidden="true" />
                             Registrar pago
                         </button>
                     </div>
@@ -709,7 +781,7 @@ onMounted(async () => {
                                 <span>
                                     Dinero en bancos
                                 </span>
-                                <Wallet :size="19" />
+                                <Wallet :size="19" aria-hidden="true" />
                             </div>
                             <strong>
                                 {{ formatMoney(workspace.dashboard.bank_bs_cents, 'VES') }}
@@ -723,7 +795,7 @@ onMounted(async () => {
                                 <span>
                                     Por cobrar
                                 </span>
-                                <ArrowDownLeft :size="19" />
+                                <ArrowDownLeft :size="19" aria-hidden="true" />
                             </div>
                             <strong>
                                 {{ formatMoney(workspace.dashboard.receivable_usd_cents) }}
@@ -737,7 +809,7 @@ onMounted(async () => {
                                 <span>
                                     Fondo de reserva
                                 </span>
-                                <ShieldCheck :size="19" />
+                                <ShieldCheck :size="19" aria-hidden="true" />
                             </div>
                             <strong>
                                 {{ formatMoney(workspace.dashboard.reserve_usd_cents) }}
@@ -751,7 +823,7 @@ onMounted(async () => {
                                 <span>
                                     Saldos a favor
                                 </span>
-                                <Banknote :size="19" />
+                                <Banknote :size="19" aria-hidden="true" />
                             </div>
                             <strong>
                                 {{ formatMoney(workspace.dashboard.credits_usd_cents) }}
@@ -774,14 +846,21 @@ onMounted(async () => {
                             <div class="cash-flow">
                                 <div class="cash-row">
                                     <div>
-                                        <span class="legend-dot incoming">
+                                        <span class="legend-dot incoming" aria-hidden="true">
                                         </span>
                                         Cobrado
                                         <strong>
                                             {{ formatMoney(workspace.dashboard.collected_month_bs_cents, 'VES') }}
                                         </strong>
                                     </div>
-                                    <div class="bar-track">
+                                    <div
+                                        class="bar-track"
+                                        role="progressbar"
+                                        aria-label="Cobrado del mes"
+                                        :aria-valuenow="Math.round(Number(workspace.dashboard.collected_month_bs_cents || 0) / maximumCashFlow * 100)"
+                                        aria-valuemin="0"
+                                        aria-valuemax="100"
+                                    >
                                         <div
                                             class="bar incoming"
                                             :style="{ width: `${Number(workspace.dashboard.collected_month_bs_cents || 0) / maximumCashFlow * 100}%` }"
@@ -791,14 +870,21 @@ onMounted(async () => {
                                 </div>
                                 <div class="cash-row">
                                     <div>
-                                        <span class="legend-dot outgoing">
+                                        <span class="legend-dot outgoing" aria-hidden="true">
                                         </span>
                                         Pagado
                                         <strong>
                                             {{ formatMoney(workspace.dashboard.spent_month_bs_cents, 'VES') }}
                                         </strong>
                                     </div>
-                                    <div class="bar-track">
+                                    <div
+                                        class="bar-track"
+                                        role="progressbar"
+                                        aria-label="Pagado del mes"
+                                        :aria-valuenow="Math.round(Number(workspace.dashboard.spent_month_bs_cents || 0) / maximumCashFlow * 100)"
+                                        aria-valuemin="0"
+                                        aria-valuemax="100"
+                                    >
                                         <div
                                             class="bar outgoing"
                                             :style="{ width: `${Number(workspace.dashboard.spent_month_bs_cents || 0) / maximumCashFlow * 100}%` }"
@@ -816,7 +902,7 @@ onMounted(async () => {
                                 <h2>
                                     La comunidad
                                 </h2>
-                                <Building2 :size="19" class="muted" />
+                                <Building2 :size="19" class="muted" aria-hidden="true" />
                             </div>
                             <div class="community-summary">
                                 <div>
@@ -846,11 +932,12 @@ onMounted(async () => {
                             </div>
                             <button
                                 v-if="can('community.view')"
+                                type="button"
                                 class="text-button"
                                 @click="navigate('community')"
                             >
                                 Consultar comunidad
-                                <ArrowRight :size="16" />
+                                <ArrowRight :size="16" aria-hidden="true" />
                             </button>
                         </section>
                     </div>
@@ -859,9 +946,9 @@ onMounted(async () => {
                             <h2>
                                 Últimos movimientos
                             </h2>
-                            <button v-if="can('treasury.view')" class="text-button" @click="navigate('treasury')">
+                            <button v-if="can('treasury.view')" type="button" class="text-button" @click="navigate('treasury')">
                                 Ver movimientos
-                                <ArrowRight :size="16" />
+                                <ArrowRight :size="16" aria-hidden="true" />
                             </button>
                         </div>
                         <div v-if="recentMovements.length" class="table-scroll">
@@ -892,7 +979,7 @@ onMounted(async () => {
                                     >
                                         <td>
                                             <div class="movement-description">
-                                                <span class="movement-icon" :class="movement.direction">
+                                                <span class="movement-icon" :class="movement.direction" aria-hidden="true">
                                                     <ArrowDownLeft v-if="movement.direction === 'in'" :size="17" />
                                                     <ArrowUpRight v-else :size="17" />
                                                 </span>
@@ -922,7 +1009,7 @@ onMounted(async () => {
                             </table>
                         </div>
                         <div v-else class="empty-state">
-                            <Wallet :size="30" />
+                            <Wallet :size="30" aria-hidden="true" />
                             <h3>
                                 Todavía no hay movimientos
                             </h3>
@@ -948,31 +1035,37 @@ onMounted(async () => {
                         <div v-if="can('community.manage')" class="button-row">
                             <button
                                 v-if="communityTab === 'properties'"
+                                type="button"
                                 class="button primary"
                                 @click="openProperty()"
                             >
-                                <Plus :size="18" />
+                                <Plus :size="18" aria-hidden="true" />
                                 Agregar inmueble
                             </button>
-                            <button v-if="communityTab === 'people'" class="button primary" @click="openPerson()">
-                                <Plus :size="18" />
+                            <button v-if="communityTab === 'people'" type="button" class="button primary" @click="openPerson()">
+                                <Plus :size="18" aria-hidden="true" />
                                 Agregar persona
                             </button>
                             <button
                                 v-if="communityTab === 'census'"
+                                type="button"
                                 class="button primary"
                                 @click="openOccupancy()"
                             >
-                                <Plus :size="18" />
+                                <Plus :size="18" aria-hidden="true" />
                                 Vincular persona
                             </button>
                         </div>
                     </div>
                     <div class="section-toolbar">
-                        <div class="tabs" aria-label="Secciones de comunidad">
+                        <div class="tabs" role="tablist" aria-label="Secciones de comunidad">
                             <button
+                                type="button"
+                                role="tab"
+                                :aria-selected="String(communityTab === 'properties')"
                                 :class="{ active: communityTab === 'properties' }"
                                 @click="communityTab = 'properties'"
+                                @keydown="handleTabKeydown"
                             >
                                 Inmuebles
                                 <span>
@@ -980,27 +1073,44 @@ onMounted(async () => {
                                 </span>
                             </button>
                             <button
+                                type="button"
+                                role="tab"
+                                :aria-selected="String(communityTab === 'people')"
                                 :class="{ active: communityTab === 'people' }"
                                 @click="communityTab = 'people'"
+                                @keydown="handleTabKeydown"
                             >
                                 Personas
                             </button>
                             <button
+                                type="button"
+                                role="tab"
+                                :aria-selected="String(communityTab === 'census')"
                                 :class="{ active: communityTab === 'census' }"
                                 @click="communityTab = 'census'"
+                                @keydown="handleTabKeydown"
                             >
                                 Censo e historial
                             </button>
                         </div>
-                        <label v-if="communityTab !== 'census'" class="search-input">
-                            <Search :size="17" />
+                        <div v-if="communityTab !== 'census'" class="search-input">
+                            <Search :size="17" aria-hidden="true" />
                             <input
                                 v-model="search"
                                 type="search"
                                 :placeholder="communityTab === 'properties' ? 'Buscar TH o persona' : 'Buscar nombre o identificación'"
                                 aria-label="Buscar en la comunidad"
                             />
-                        </label>
+                            <button
+                                v-if="search"
+                                type="button"
+                                class="icon-button search-clear"
+                                aria-label="Limpiar búsqueda"
+                                @click="search = ''"
+                            >
+                                <X :size="15" aria-hidden="true" />
+                            </button>
+                        </div>
                     </div>
                     <section class="panel">
                         <div v-if="communityTab === 'properties'" class="table-scroll">
@@ -1049,18 +1159,22 @@ onMounted(async () => {
                                         </td>
                                         <td v-if="can('finance.view')" class="numeric">
                                             <span
-                                                :class="balanceFor(property) > 0 ? 'amount-due' : 'amount-credit'"
+                                                :class="balanceFor(property) > 0 ? 'amount-due' : balanceFor(property) < 0 ? 'amount-credit' : 'amount-settled'"
                                             >
                                                 {{ formatMoney(Math.abs(balanceFor(property))) }}
                                             </span>
                                             <small v-if="balanceFor(property) < 0" class="cell-subtext">
                                                 A favor
                                             </small>
+                                            <small v-else-if="balanceFor(property) === 0" class="cell-subtext">
+                                                Al día
+                                            </small>
                                         </td>
                                         <td>
                                             <div class="row-actions">
                                                 <button
                                                     v-if="can('finance.view')"
+                                                    type="button"
                                                     class="text-button"
                                                     @click="viewStatement(property)"
                                                 >
@@ -1068,27 +1182,52 @@ onMounted(async () => {
                                                 </button>
                                                 <button
                                                     v-if="can('community.manage')"
+                                                    type="button"
                                                     class="icon-button"
                                                     :aria-label="`Editar ${property.code}`"
                                                     @click="openProperty(property)"
                                                 >
-                                                    <Pencil :size="16" />
+                                                    <Pencil :size="16" aria-hidden="true" />
                                                 </button>
                                                 <button
                                                     v-if="can('finance.manage')"
+                                                    type="button"
                                                     class="icon-button"
                                                     :aria-label="`Saldo inicial de ${property.code}`"
                                                     title="Saldo inicial"
                                                     @click="openOpening(property)"
                                                 >
-                                                    <Banknote :size="17" />
+                                                    <Banknote :size="17" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         </td>
                                     </tr>
                                     <tr v-if="!filteredProperties.length">
-                                        <td colspan="6" class="empty-cell">
-                                            No hay inmuebles que coincidan con la búsqueda.
+                                        <td :colspan="can('finance.view') ? 6 : 5" class="empty-cell">
+                                            <div class="empty-inline">
+                                                <span v-if="workspace.properties.length">
+                                                    No hay inmuebles que coincidan con «{{ search }}».
+                                                </span>
+                                                <span v-else>
+                                                    Todavía no hay inmuebles registrados en este sector.
+                                                </span>
+                                                <button
+                                                    v-if="workspace.properties.length && search"
+                                                    type="button"
+                                                    class="button secondary small-button"
+                                                    @click="search = ''"
+                                                >
+                                                    Limpiar búsqueda
+                                                </button>
+                                                <button
+                                                    v-else-if="!workspace.properties.length && can('community.manage')"
+                                                    type="button"
+                                                    class="button primary small-button"
+                                                    @click="openProperty()"
+                                                >
+                                                    Agregar inmueble
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 </tbody>
@@ -1134,19 +1273,45 @@ onMounted(async () => {
                                             {{ person.phone || '—' }}
                                         </td>
                                         <td>
-                                            <button
-                                                v-if="can('community.manage')"
-                                                class="icon-button"
-                                                :aria-label="`Editar ${person.name}`"
-                                                @click="openPerson(person)"
-                                            >
-                                                <Pencil :size="16" />
-                                            </button>
+                                            <div class="row-actions">
+                                                <button
+                                                    v-if="can('community.manage')"
+                                                    type="button"
+                                                    class="icon-button"
+                                                    :aria-label="`Editar ${person.name}`"
+                                                    @click="openPerson(person)"
+                                                >
+                                                    <Pencil :size="16" aria-hidden="true" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <tr v-if="!filteredPeople.length">
                                         <td colspan="5" class="empty-cell">
-                                            Agrega las personas de la comunidad para vincularlas con sus inmuebles.
+                                            <div class="empty-inline">
+                                                <span v-if="workspace.people.length">
+                                                    No hay personas que coincidan con «{{ search }}».
+                                                </span>
+                                                <span v-else>
+                                                    Agrega las personas de la comunidad para vincularlas con sus inmuebles.
+                                                </span>
+                                                <button
+                                                    v-if="workspace.people.length && search"
+                                                    type="button"
+                                                    class="button secondary small-button"
+                                                    @click="search = ''"
+                                                >
+                                                    Limpiar búsqueda
+                                                </button>
+                                                <button
+                                                    v-else-if="!workspace.people.length && can('community.manage')"
+                                                    type="button"
+                                                    class="button primary small-button"
+                                                    @click="openPerson()"
+                                                >
+                                                    Agregar persona
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 </tbody>
@@ -1203,14 +1368,17 @@ onMounted(async () => {
                                             </span>
                                         </td>
                                         <td>
-                                            <button
-                                                v-if="can('community.manage')"
-                                                class="icon-button"
-                                                aria-label="Editar relación"
-                                                @click="openOccupancy(occupancy)"
-                                            >
-                                                <Pencil :size="16" />
-                                            </button>
+                                            <div class="row-actions">
+                                                <button
+                                                    v-if="can('community.manage')"
+                                                    type="button"
+                                                    class="icon-button"
+                                                    aria-label="Editar relación"
+                                                    @click="openOccupancy(occupancy)"
+                                                >
+                                                    <Pencil :size="16" aria-hidden="true" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <tr v-if="!workspace.occupancies.length">
@@ -1236,8 +1404,8 @@ onMounted(async () => {
                                 Prepara los conceptos del mes y revisa el reparto antes de emitir.
                             </p>
                         </div>
-                        <button v-if="can('finance.manage')" class="button primary" @click="openPeriod()">
-                            <Plus :size="18" />
+                        <button v-if="can('finance.manage')" type="button" class="button primary" @click="openPeriod()">
+                            <Plus :size="18" aria-hidden="true" />
                             Nuevo período
                         </button>
                     </div>
@@ -1306,15 +1474,16 @@ onMounted(async () => {
                                     class="button-row"
                                 >
                                     <button
+                                        type="button"
                                         class="button secondary small-button"
                                         :disabled="busy"
                                         @click="runAction(`/api/periods/${selectedPeriod.id}/load-recurring`)"
                                     >
-                                        <RefreshCw :size="15" />
+                                        <RefreshCw :size="15" aria-hidden="true" />
                                         Cargar habituales
                                     </button>
-                                    <button class="button primary small-button" @click="openItem()">
-                                        <Plus :size="16" />
+                                    <button type="button" class="button primary small-button" @click="openItem()">
+                                        <Plus :size="16" aria-hidden="true" />
                                         Agregar concepto
                                     </button>
                                 </div>
@@ -1387,26 +1556,29 @@ onMounted(async () => {
                                                 >
                                                     <div class="row-actions">
                                                         <button
+                                                            type="button"
                                                             class="icon-button"
                                                             aria-label="Adjuntar comprobante"
                                                             @click="openAttachment(item)"
                                                         >
-                                                            <Paperclip :size="15" />
+                                                            <Paperclip :size="15" aria-hidden="true" />
                                                         </button>
                                                         <button
+                                                            type="button"
                                                             class="icon-button"
                                                             aria-label="Editar concepto"
                                                             @click="openItem(item)"
                                                         >
-                                                            <Pencil :size="15" />
+                                                            <Pencil :size="15" aria-hidden="true" />
                                                         </button>
                                                         <button
+                                                            type="button"
                                                             class="icon-button"
                                                             aria-label="Eliminar concepto"
                                                             :disabled="busy"
                                                             @click="runAction(`/api/items/${item.id}`, '¿Eliminar este concepto del borrador?', 'DELETE')"
                                                         >
-                                                            <Trash2 :size="15" />
+                                                            <Trash2 :size="15" aria-hidden="true" />
                                                         </button>
                                                     </div>
                                                 </td>
@@ -1436,43 +1608,49 @@ onMounted(async () => {
                                         {{ formatMoney(periodSummary.rounding_adjustment_usd_cents) }}
                                     </small>
                                 </div>
-                                <button
-                                    v-if="selectedPeriod.status === 'draft' && can('finance.manage')"
-                                    class="button primary"
-                                    :disabled="busy"
-                                    @click="runAction(`/api/periods/${selectedPeriod.id}/issue`, 'Se incorporarán las cuotas de este período a los estados de cuenta. ¿Confirmar la emisión?')"
-                                >
-                                    <Send :size="17" />
-                                    Publicar anticipo
-                                </button>
-                                <button
-                                    v-else-if="can('reports.view')"
-                                    class="button secondary"
-                                    @click="navigate('documents')"
-                                >
-                                    <FileText :size="17" />
-                                    Ver avisos de cobro
-                                </button>
-                                <button
-                                    v-if="selectedPeriod.status === 'issued' && can('communications.manage')"
-                                    class="button primary"
-                                    @click="openCommunication(selectedPeriod)"
-                                >
-                                    <Mail :size="17" />
-                                    Preparar correos del período
-                                </button>
+                                <div class="button-row">
+                                    <button
+                                        v-if="selectedPeriod.status === 'draft' && can('finance.manage')"
+                                        type="button"
+                                        class="button primary"
+                                        :aria-busy="busy || undefined"
+                                        :disabled="busy"
+                                        @click="runAction(`/api/periods/${selectedPeriod.id}/issue`, 'Se incorporarán las cuotas de este período a los estados de cuenta. ¿Confirmar la emisión?')"
+                                    >
+                                        <Send :size="17" aria-hidden="true" />
+                                        Publicar anticipo
+                                    </button>
+                                    <button
+                                        v-else-if="can('reports.view')"
+                                        type="button"
+                                        class="button secondary"
+                                        @click="navigate('documents')"
+                                    >
+                                        <FileText :size="17" aria-hidden="true" />
+                                        Ver avisos de cobro
+                                    </button>
+                                    <button
+                                        v-if="selectedPeriod.status === 'issued' && can('communications.manage')"
+                                        type="button"
+                                        class="button primary"
+                                        @click="openCommunication(selectedPeriod)"
+                                    >
+                                        <Mail :size="17" aria-hidden="true" />
+                                        Preparar correos del período
+                                    </button>
+                                </div>
                             </div>
                         </section>
                     </template>
                     <section v-else class="panel empty-state">
-                        <CalendarDays :size="32" />
+                        <CalendarDays :size="32" aria-hidden="true" />
                         <h3>
                             Prepara tu primer período
                         </h3>
                         <p>
                             Agrega los gastos y revisa las cuotas antes de emitir los avisos de cobro.
                         </p>
-                        <button v-if="can('finance.manage')" class="button primary" @click="openPeriod()">
+                        <button v-if="can('finance.manage')" type="button" class="button primary" @click="openPeriod()">
                             Crear período
                         </button>
                     </section>
@@ -1490,8 +1668,8 @@ onMounted(async () => {
                                 Transferencias en bolívares y su aplicación a las cuentas en dólares.
                             </p>
                         </div>
-                        <button v-if="can('payments.manage')" class="button primary" @click="openPayment()">
-                            <Plus :size="18" />
+                        <button v-if="can('payments.manage')" type="button" class="button primary" @click="openPayment()">
+                            <Plus :size="18" aria-hidden="true" />
                             Registrar pago
                         </button>
                     </div>
@@ -1568,15 +1746,16 @@ onMounted(async () => {
                                                     class="icon-button"
                                                     aria-label="Descargar comprobante"
                                                 >
-                                                    <Download :size="16" />
+                                                    <Download :size="16" aria-hidden="true" />
                                                 </a>
                                                 <button
                                                     v-if="can('payments.manage') && can('finance.manage') && !['void', 'voided'].includes(payment.status)"
+                                                    type="button"
                                                     class="icon-button"
                                                     aria-label="Anular pago"
                                                     @click="openVoid('payments', payment)"
                                                 >
-                                                    <X :size="16" />
+                                                    <X :size="16" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         </td>
@@ -1607,59 +1786,91 @@ onMounted(async () => {
                         <div v-if="can('treasury.manage')" class="button-row">
                             <button
                                 v-if="treasuryTab === 'expenses'"
+                                type="button"
                                 class="button primary"
                                 @click="openExpense()"
                             >
-                                <Plus :size="18" />
+                                <Plus :size="18" aria-hidden="true" />
                                 Registrar gasto pagado
                             </button>
-                            <button v-if="treasuryTab === 'banks'" class="button primary" @click="openBank()">
-                                <Plus :size="18" />
+                            <button v-if="treasuryTab === 'banks'" type="button" class="button primary" @click="openBank()">
+                                <Plus :size="18" aria-hidden="true" />
                                 Agregar cuenta
                             </button>
-                            <button v-if="treasuryTab === 'funds'" class="button primary" @click="openFund()">
-                                <Plus :size="18" />
+                            <button v-if="treasuryTab === 'funds'" type="button" class="button primary" @click="openFund()">
+                                <Plus :size="18" aria-hidden="true" />
                                 Apertura de fondo
                             </button>
                         </div>
                         <button
                             v-if="treasuryTab === 'rates' && can('finance.manage')"
+                            type="button"
                             class="button primary"
                             @click="openRate()"
                         >
-                            <Plus :size="18" />
+                            <Plus :size="18" aria-hidden="true" />
                             Registrar tasa
                         </button>
                         <button
                             v-if="treasuryTab === 'templates' && can('finance.manage')"
+                            type="button"
                             class="button primary"
                             @click="openTemplate()"
                         >
-                            <Plus :size="18" />
+                            <Plus :size="18" aria-hidden="true" />
                             Agregar concepto
                         </button>
                     </div>
-                    <div class="tabs section-tabs">
-                        <button :class="{ active: treasuryTab === 'expenses' }" @click="treasuryTab = 'expenses'">
+                    <div class="tabs section-tabs" role="tablist" aria-label="Secciones de tesorería">
+                        <button
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(treasuryTab === 'expenses')"
+                            :class="{ active: treasuryTab === 'expenses' }"
+                            @click="treasuryTab = 'expenses'"
+                            @keydown="handleTabKeydown"
+                        >
                             Gastos pagados
                         </button>
-                        <button :class="{ active: treasuryTab === 'banks' }" @click="treasuryTab = 'banks'">
+                        <button
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(treasuryTab === 'banks')"
+                            :class="{ active: treasuryTab === 'banks' }"
+                            @click="treasuryTab = 'banks'"
+                            @keydown="handleTabKeydown"
+                        >
                             Cuentas bancarias
                         </button>
-                        <button :class="{ active: treasuryTab === 'funds' }" @click="treasuryTab = 'funds'">
+                        <button
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(treasuryTab === 'funds')"
+                            :class="{ active: treasuryTab === 'funds' }"
+                            @click="treasuryTab = 'funds'"
+                            @keydown="handleTabKeydown"
+                        >
                             Fondos
                         </button>
                         <button
                             v-if="can('finance.manage')"
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(treasuryTab === 'templates')"
                             :class="{ active: treasuryTab === 'templates' }"
                             @click="treasuryTab = 'templates'"
+                            @keydown="handleTabKeydown"
                         >
                             Gastos habituales
                         </button>
                         <button
                             v-if="can('finance.view')"
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(treasuryTab === 'rates')"
                             :class="{ active: treasuryTab === 'rates' }"
                             @click="treasuryTab = 'rates'"
+                            @keydown="handleTabKeydown"
                         >
                             Tasas de cambio
                         </button>
@@ -1727,14 +1938,17 @@ onMounted(async () => {
                                             </span>
                                         </td>
                                         <td>
-                                            <button
-                                                v-if="can('treasury.manage') && !['void', 'voided'].includes(expense.status)"
-                                                class="icon-button"
-                                                aria-label="Anular gasto"
-                                                @click="openVoid('expenses', expense)"
-                                            >
-                                                <X :size="16" />
-                                            </button>
+                                            <div class="row-actions">
+                                                <button
+                                                    v-if="can('treasury.manage') && !['void', 'voided'].includes(expense.status)"
+                                                    type="button"
+                                                    class="icon-button"
+                                                    aria-label="Anular gasto"
+                                                    @click="openVoid('expenses', expense)"
+                                                >
+                                                    <X :size="16" aria-hidden="true" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <tr v-if="!workspace.expenses.length">
@@ -1858,14 +2072,17 @@ onMounted(async () => {
                                             </span>
                                         </td>
                                         <td>
-                                            <button
-                                                v-if="can('finance.manage')"
-                                                class="icon-button"
-                                                aria-label="Editar gasto habitual"
-                                                @click="openTemplate(template)"
-                                            >
-                                                <Pencil :size="16" />
-                                            </button>
+                                            <div class="row-actions">
+                                                <button
+                                                    v-if="can('finance.manage')"
+                                                    type="button"
+                                                    class="icon-button"
+                                                    aria-label="Editar gasto habitual"
+                                                    @click="openTemplate(template)"
+                                                >
+                                                    <Pencil :size="16" aria-hidden="true" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <tr v-if="!workspace.templates.length">
@@ -1939,10 +2156,11 @@ onMounted(async () => {
                         </div>
                         <button
                             v-if="can('communications.manage')"
+                            type="button"
                             class="button primary"
                             @click="openCommunication()"
                         >
-                            <Mail :size="18" />
+                            <Mail :size="18" aria-hidden="true" />
                             Preparar correo
                         </button>
                     </div>
@@ -1950,27 +2168,50 @@ onMounted(async () => {
                         v-if="can('communications.manage') && ['log', 'array'].includes(workspace.mail_mode)"
                         class="alert info"
                     >
-                        <Mail :size="18" />
-                        El correo está en modo de vista previa. Puedes revisar los mensajes preparados antes de configurar el servicio de envío.
+                        <Mail :size="18" aria-hidden="true" />
+                        <span class="alert-content">El correo está en modo de vista previa. Puedes revisar los mensajes preparados antes de configurar el servicio de envío.</span>
                     </div>
-                    <div class="tabs section-tabs">
-                        <button :class="{ active: documentsTab === 'reports' }" @click="documentsTab = 'reports'">
+                    <div class="tabs section-tabs" role="tablist" aria-label="Secciones de documentos">
+                        <button
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(documentsTab === 'reports')"
+                            :class="{ active: documentsTab === 'reports' }"
+                            @click="documentsTab = 'reports'"
+                            @keydown="handleTabKeydown"
+                        >
                             Rendición de cuentas
                         </button>
-                        <button v-if="can('finance.view')" :class="{ active: documentsTab === 'charges' }" @click="documentsTab = 'charges'">
+                        <button
+                            v-if="can('finance.view')"
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(documentsTab === 'charges')"
+                            :class="{ active: documentsTab === 'charges' }"
+                            @click="documentsTab = 'charges'"
+                            @keydown="handleTabKeydown"
+                        >
                             Avisos de cobro
                         </button>
                         <button
                             v-if="can('finance.view')"
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(documentsTab === 'statements')"
                             :class="{ active: documentsTab === 'statements' }"
                             @click="documentsTab = 'statements'"
+                            @keydown="handleTabKeydown"
                         >
                             Estados de cuenta
                         </button>
                         <button
                             v-if="can('communications.manage')"
+                            type="button"
+                            role="tab"
+                            :aria-selected="String(documentsTab === 'deliveries')"
                             :class="{ active: documentsTab === 'deliveries' }"
                             @click="documentsTab = 'deliveries'"
+                            @keydown="handleTabKeydown"
                         >
                             Correos
                         </button>
@@ -2146,7 +2387,7 @@ onMounted(async () => {
                                         <td>
                                             <span
                                                 class="badge"
-                                                :class="delivery.status === 'sent' ? 'green' : 'yellow'"
+                                                :class="delivery.status === 'sent' ? 'green' : delivery.status === 'failed' ? 'danger' : 'yellow'"
                                             >
                                                 {{ ({ sent: 'Enviado', pending: 'Pendiente', queued: 'En cola', sending: 'Enviando', preview: 'Vista previa', failed: 'Fallido' })[delivery.status] ?? 'Estado pendiente de actualización' }}
                                             </span>
@@ -2158,6 +2399,7 @@ onMounted(async () => {
                                             <div class="row-actions">
                                                 <button
                                                     v-if="['preview', 'failed'].includes(delivery.status) && !['log', 'array'].includes(workspace.mail_mode)"
+                                                    type="button"
                                                     class="text-button"
                                                     :disabled="busy"
                                                     @click="runAction(`/api/deliveries/${delivery.id}/retry`, '¿Enviar este correo al destinatario indicado?')"
@@ -2171,7 +2413,7 @@ onMounted(async () => {
                                                     class="text-button"
                                                 >
                                                     Ver correo
-                                                    <ArrowRight :size="15" />
+                                                    <ArrowRight :size="15" aria-hidden="true" />
                                                 </a>
                                             </div>
                                         </td>
@@ -2199,13 +2441,19 @@ onMounted(async () => {
                                 Asigna a cada persona las herramientas y los inmuebles que necesita.
                             </p>
                         </div>
-                        <button class="button primary" @click="openUser()">
-                            <Plus :size="18" />
+                        <button type="button" class="button primary" @click="openUser()">
+                            <Plus :size="18" aria-hidden="true" />
                             Invitar persona
                         </button>
                     </div>
                     <section class="panel">
-                        <div class="table-scroll">
+                        <div v-if="loadingUsers && !accounts.length" class="skeleton-card" role="status" aria-live="polite">
+                            <span class="sr-only">Cargando usuarios…</span>
+                            <div class="skeleton-line title" />
+                            <div class="skeleton-line full" />
+                            <div class="skeleton-line medium" />
+                        </div>
+                        <div v-else class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -2242,7 +2490,10 @@ onMounted(async () => {
                                             {{ roleLabels[account.role] }}
                                         </td>
                                         <td>
-                                            <span class="badge" :class="account.active ? 'green' : 'neutral'">
+                                            <span
+                                                class="badge"
+                                                :class="!account.active ? 'neutral' : account.activation_pending ? 'yellow' : 'green'"
+                                            >
                                                 {{ !account.active ? 'Deshabilitado' : account.activation_pending ? 'Por activar' : 'Habilitado' }}
                                             </span>
                                         </td>
@@ -2250,17 +2501,24 @@ onMounted(async () => {
                                             {{ account.role === 'resident' ? 'Portal del residente' : account.role === 'assistant' ? `${account.permissions?.length ?? 0} permisos` : 'Administración' }}
                                         </td>
                                         <td>
-                                            <button
-                                                class="icon-button"
-                                                :aria-label="`Editar ${account.name}`"
-                                                @click="openUser(account)"
-                                            >
-                                                <Pencil :size="16" />
-                                            </button>
-                                            <button v-if="account.activation_pending && account.active" class="button secondary"
-                                                @click="openDialog('reinvite', 'Renovar invitación', `/api/users/${account.id}/invite`, { name: account.name }, { submitLabel: 'Enviar invitación' })">
-                                                {{ account.role === 'resident' ? 'Renovar enlace' : 'Reenviar invitación' }}
-                                            </button>
+                                            <div class="row-actions">
+                                                <button
+                                                    type="button"
+                                                    class="icon-button"
+                                                    :aria-label="`Editar ${account.name}`"
+                                                    @click="openUser(account)"
+                                                >
+                                                    <Pencil :size="16" aria-hidden="true" />
+                                                </button>
+                                                <button
+                                                    v-if="account.activation_pending && account.active"
+                                                    type="button"
+                                                    class="button secondary small-button"
+                                                    @click="openDialog('reinvite', 'Renovar invitación', `/api/users/${account.id}/invite`, { name: account.name }, { submitLabel: 'Enviar invitación' })"
+                                                >
+                                                    {{ account.role === 'resident' ? 'Renovar enlace' : 'Reenviar invitación' }}
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <tr v-if="!accounts.length">
@@ -2300,7 +2558,8 @@ onMounted(async () => {
         <div v-if="dialog.kind === 'property'" class="form-grid">
             <label>
                 Código del inmueble
-                <input v-model="form.code" required placeholder="TH 14-01" maxlength="50" />
+                <input v-model="form.code" required placeholder="TH 14-01" maxlength="50" :aria-invalid="fieldError('code') ? 'true' : undefined" />
+                <span v-if="fieldError('code')" class="field-error">{{ fieldError('code') }}</span>
             </label>
             <label>
                 Ocupación
@@ -2318,11 +2577,13 @@ onMounted(async () => {
         <div v-if="dialog.kind === 'person'" class="form-grid">
             <label class="full-width">
                 Nombre y apellido
-                <input v-model="form.name" required maxlength="255" autocomplete="name" />
+                <input v-model="form.name" required maxlength="255" autocomplete="name" :aria-invalid="fieldError('name') ? 'true' : undefined" />
+                <span v-if="fieldError('name')" class="field-error">{{ fieldError('name') }}</span>
             </label>
             <label>
                 Cédula o RIF
-                <input v-model="form.identity_number" required placeholder="V-12345678" />
+                <input v-model="form.identity_number" required placeholder="V-12345678" :aria-invalid="fieldError('identity_number') ? 'true' : undefined" />
+                <span v-if="fieldError('identity_number')" class="field-error">{{ fieldError('identity_number') }}</span>
             </label>
             <label>
                 Teléfono
@@ -2330,7 +2591,8 @@ onMounted(async () => {
             </label>
             <label class="full-width">
                 Correo electrónico
-                <input v-model="form.email" type="email" autocomplete="email" />
+                <input v-model="form.email" type="email" autocomplete="email" :aria-invalid="fieldError('email') ? 'true' : undefined" />
+                <span v-if="fieldError('email')" class="field-error">{{ fieldError('email') }}</span>
             </label>
         </div>
         <div v-if="dialog.kind === 'occupancy'" class="form-grid">
@@ -2392,7 +2654,8 @@ onMounted(async () => {
         <div v-if="dialog.kind === 'period'" class="form-grid">
             <label>
                 Mes a cobrar
-                <input v-model="form.month" type="month" required />
+                <input v-model="form.month" type="month" required :aria-invalid="fieldError('month') ? 'true' : undefined" />
+                <span v-if="fieldError('month')" class="field-error">{{ fieldError('month') }}</span>
             </label>
             <label>
                 Fondo de reserva · %
@@ -2410,7 +2673,9 @@ onMounted(async () => {
                     required
                     maxlength="500"
                     placeholder="Mantenimiento de áreas verdes"
+                    :aria-invalid="fieldError('description') ? 'true' : undefined"
                 />
+                <span v-if="fieldError('description')" class="field-error">{{ fieldError('description') }}</span>
             </label>
             <label class="full-width">
                 Categoría
@@ -2422,7 +2687,8 @@ onMounted(async () => {
             </label>
             <label>
                 Importe USD
-                <input v-model="form.amount_usd" type="number" step="0.01" required />
+                <input v-model="form.amount_usd" type="number" step="0.01" required :aria-invalid="fieldError('amount_usd') ? 'true' : undefined" />
+                <span v-if="fieldError('amount_usd')" class="field-error">{{ fieldError('amount_usd') }}</span>
                 <span class="form-help">
                     Un valor negativo reduce el reparto.
                 </span>
@@ -2487,11 +2753,12 @@ onMounted(async () => {
             <div class="form-grid">
                 <label v-if="dialog.kind === 'expense'" class="full-width">
                     Descripción del gasto
-                    <input v-model="form.description" required />
+                    <input v-model="form.description" required :aria-invalid="fieldError('description') ? 'true' : undefined" />
+                    <span v-if="fieldError('description')" class="field-error">{{ fieldError('description') }}</span>
                 </label>
                 <label>
                     Cuenta bancaria
-                    <select v-model="form.bank_account_id" required>
+                    <select v-model="form.bank_account_id" required :aria-invalid="fieldError('bank_account_id') ? 'true' : undefined">
                         <option disabled value="">
                             Seleccionar cuenta
                         </option>
@@ -2503,26 +2770,31 @@ onMounted(async () => {
                             {{ bank.name }}
                         </option>
                     </select>
+                    <span v-if="fieldError('bank_account_id')" class="field-error">{{ fieldError('bank_account_id') }}</span>
                 </label>
                 <label>
                     Fecha de la transferencia
-                    <input v-model="form.paid_on" type="date" required :max="localDate()" />
+                    <input v-model="form.paid_on" type="date" required :max="localDate()" :aria-invalid="fieldError('paid_on') ? 'true' : undefined" />
+                    <span v-if="fieldError('paid_on')" class="field-error">{{ fieldError('paid_on') }}</span>
                 </label>
                 <label>
                     Referencia bancaria
-                    <input v-model="form.reference" required autocomplete="off" />
+                    <input v-model="form.reference" required autocomplete="off" :aria-invalid="fieldError('reference') ? 'true' : undefined" />
+                    <span v-if="fieldError('reference')" class="field-error">{{ fieldError('reference') }}</span>
                 </label>
                 <label>
                     Importe Bs
-                    <input v-model="form.amount_bs" type="number" step="0.01" min="0.01" required />
+                    <input v-model="form.amount_bs" type="number" step="0.01" min="0.01" required :aria-invalid="fieldError('amount_bs') ? 'true' : undefined" />
+                    <span v-if="fieldError('amount_bs')" class="field-error">{{ fieldError('amount_bs') }}</span>
                 </label>
                 <label>
                     Tasa BCV · Bs por USD
-                    <input v-model="form.rate" type="number" step="0.000001" min="0.000001" :readonly="!can('finance.manage')" required />
+                    <input v-model="form.rate" type="number" step="0.000001" min="0.000001" :readonly="!can('finance.manage')" required :aria-invalid="fieldError('rate') ? 'true' : undefined" />
+                    <span v-if="fieldError('rate')" class="field-error">{{ fieldError('rate') }}</span>
                 </label>
                 <div class="rate-action">
-                    <button type="button" class="button secondary" :disabled="loadingRate" @click="fetchRate">
-                        <RefreshCw :size="16" :class="{ spin: loadingRate }" />
+                    <button type="button" class="button secondary" :aria-busy="loadingRate || undefined" :disabled="loadingRate" @click="fetchRate">
+                        <RefreshCw :size="16" :class="{ spin: loadingRate }" aria-hidden="true" />
                         {{ loadingRate ? 'Consultando…' : 'Consultar tasa de esta fecha' }}
                     </button>
                 </div>
@@ -2645,11 +2917,13 @@ onMounted(async () => {
         <div v-if="dialog.kind === 'rate'" class="form-grid">
             <label>
                 Fecha de aplicación
-                <input v-model="form.date" type="date" :max="localDate()" required />
+                <input v-model="form.date" type="date" :max="localDate()" required :aria-invalid="fieldError('date') ? 'true' : undefined" />
+                <span v-if="fieldError('date')" class="field-error">{{ fieldError('date') }}</span>
             </label>
             <label>
                 Tasa · Bs por USD
-                <input v-model="form.rate" type="number" min="0.000001" step="0.000001" required />
+                <input v-model="form.rate" type="number" min="0.000001" step="0.000001" required :aria-invalid="fieldError('rate') ? 'true' : undefined" />
+                <span v-if="fieldError('rate')" class="field-error">{{ fieldError('rate') }}</span>
             </label>
             <label class="full-width">
                 Fuente y motivo del registro
@@ -2660,8 +2934,10 @@ onMounted(async () => {
                     minlength="5"
                     maxlength="255"
                     placeholder="Referencia de la tasa BCV utilizada para esta fecha"
+                    :aria-invalid="fieldError('reason') ? 'true' : undefined"
                 >
                 </textarea>
+                <span v-if="fieldError('reason')" class="field-error">{{ fieldError('reason') }}</span>
             </label>
         </div>
         <div v-if="dialog.kind === 'settings'" class="form-grid">
@@ -2741,8 +3017,9 @@ onMounted(async () => {
             </p>
             <label class="full-width">
                 Motivo
-                <textarea v-model="form.reason" required minlength="5" rows="3">
+                <textarea v-model="form.reason" required minlength="5" rows="3" :aria-invalid="fieldError('reason') ? 'true' : undefined">
                 </textarea>
+                <span v-if="fieldError('reason')" class="field-error">{{ fieldError('reason') }}</span>
             </label>
         </div>
         <div v-if="dialog.kind === 'communication'" class="form-grid">
@@ -2806,11 +3083,13 @@ onMounted(async () => {
         <div v-if="dialog.kind === 'user'" class="form-grid">
             <label>
                 Nombre
-                <input v-model="form.name" required autocomplete="off" />
+                <input v-model="form.name" required autocomplete="off" :aria-invalid="fieldError('name') ? 'true' : undefined" />
+                <span v-if="fieldError('name')" class="field-error">{{ fieldError('name') }}</span>
             </label>
             <label v-if="form.role !== 'resident'">
                 Correo electrónico
-                <input v-model="form.email" type="email" required :readonly="dialog.method === 'PUT' && !dialog.pending" autocomplete="off" />
+                <input v-model="form.email" type="email" required :readonly="dialog.method === 'PUT' && !dialog.pending" autocomplete="off" :aria-invalid="fieldError('email') ? 'true' : undefined" />
+                <span v-if="fieldError('email')" class="field-error">{{ fieldError('email') }}</span>
             </label>
             <label>
                 Rol
@@ -2861,7 +3140,7 @@ onMounted(async () => {
                     <span>
                         Deuda pendiente
                     </span>
-                    <strong>
+                    <strong class="tabular" :class="statement.debt_usd_cents > 0 ? 'amount-due' : 'amount-settled'">
                         {{ formatMoney(statement.debt_usd_cents) }}
                     </strong>
                 </div>
@@ -2869,17 +3148,20 @@ onMounted(async () => {
                     <span>
                         Saldo a favor
                     </span>
-                    <strong>
+                    <strong class="tabular" :class="statement.credit_usd_cents > 0 ? 'amount-credit' : 'amount-settled'">
                         {{ formatMoney(statement.credit_usd_cents) }}
                     </strong>
                 </div>
+                <span class="badge" :class="statement.debt_usd_cents > 0 ? 'yellow' : 'green'">
+                    {{ statement.debt_usd_cents > 0 ? 'Saldo pendiente' : 'Solvente' }}
+                </span>
                 <a
                     :href="`/documents/properties/${form.property_id}`"
                     target="_blank"
                     rel="noopener"
                     class="button secondary"
                 >
-                    <Download :size="16" />
+                    <Download :size="16" aria-hidden="true" />
                     Descargar PDF
                 </a>
             </div>

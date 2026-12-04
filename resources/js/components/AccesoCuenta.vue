@@ -1,5 +1,9 @@
 <script setup>
 import { computed, ref } from 'vue';
+import {
+    AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, KeyRound,
+    LoaderCircle, MailCheck, ShieldCheck,
+} from '@lucide/vue';
 import { api } from '../api';
 
 const params = new URLSearchParams(window.location.hash.slice(1));
@@ -13,6 +17,12 @@ const busy = ref(false);
 const message = ref('');
 const error = ref('');
 const title = computed(() => invitation ? 'Activar mi cuenta de residente' : token ? 'Elegir mi contraseña' : 'Recuperar mi acceso');
+const subtitle = computed(() => {
+    if (invitation) return 'Escribe el correo que usarás para este TH. Te enviaremos un enlace privado para confirmarlo.';
+    if (token) return 'Elige una contraseña segura de al menos 12 caracteres para acceder a tu cuenta.';
+    return 'Indica tu correo registrado y te enviaremos un enlace privado para restablecer tu contraseña.';
+});
+const passwordsMismatch = computed(() => Boolean(token && confirmation.value && password.value !== confirmation.value));
 
 async function submit() {
     if (busy.value) return;
@@ -45,21 +55,111 @@ async function submit() {
 </script>
 
 <template>
-    <main class="account-access login-form-panel">
-        <form class="login-form" @submit.prevent="submit">
-            <h1>{{ title }}</h1>
-            <p v-if="message" class="alert success" role="status">{{ message }}</p>
-            <template v-else>
-                <p v-if="invitation" class="muted">Escribe el correo que usarás para este TH. Te enviaremos un enlace privado para confirmarlo.</p>
-                <p v-if="error" class="alert error" role="alert">{{ error }}</p>
-                <label>Correo electrónico<input v-model.trim="email" type="email" autocomplete="email" :readonly="!!token" required></label>
-                <template v-if="token">
-                    <label>Contraseña (mínimo 12 caracteres)<input v-model="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
-                    <label>Confirmar contraseña<input v-model="confirmation" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+    <div class="login-screen account-access">
+        <section class="login-intro">
+            <a class="brand" href="/login" aria-label="Terrazas del Atlántico">
+                <span class="brand-symbol">
+                    <Building2 :size="25" aria-hidden="true" />
+                </span>
+                <span>
+                    Terrazas
+                    <br>
+                    <small>DEL ATLÁNTICO</small>
+                </span>
+            </a>
+            <div class="login-message">
+                <span class="eyebrow">ACCESO SEGURO · SECTOR C</span>
+                <h1>
+                    {{ invitation ? 'Activa tu portal de residente.' : token ? 'Protege tu acceso.' : 'Recupera tu ingreso.' }}
+                </h1>
+                <p>
+                    Gestiona tus avisos de cobro, reporta transferencias y consulta tu estado de cuenta en un solo lugar.
+                </p>
+                <div class="login-illustration" aria-hidden="true">
+                    <div class="building building-one" />
+                    <div class="building building-two" />
+                    <div class="building building-three" />
+                    <div class="ground" />
+                </div>
+            </div>
+            <p class="login-footer">
+                Gestión del condominio · Terrazas del Atlántico
+            </p>
+        </section>
+        <main class="login-form-panel">
+            <form class="login-form" :aria-busy="busy || undefined" @submit.prevent="submit">
+                <span class="login-icon" aria-hidden="true">
+                    <MailCheck v-if="invitation" :size="25" />
+                    <KeyRound v-else-if="token" :size="25" />
+                    <ShieldCheck v-else :size="25" />
+                </span>
+                <h1>{{ title }}</h1>
+                <p class="muted">{{ subtitle }}</p>
+                <div v-if="message" class="alert success" role="status">
+                    <CheckCircle2 :size="18" aria-hidden="true" />
+                    <span class="alert-content">{{ message }}</span>
+                </div>
+                <template v-else>
+                    <div v-if="error" class="alert error" role="alert">
+                        <AlertCircle :size="18" aria-hidden="true" />
+                        <span class="alert-content">{{ error }}</span>
+                    </div>
+                    <label>
+                        Correo electrónico
+                        <input
+                            v-model.trim="email"
+                            type="email"
+                            autocomplete="email"
+                            placeholder="nombre@correo.com"
+                            :readonly="!!token"
+                            required
+                        >
+                    </label>
+                    <template v-if="token">
+                        <label>
+                            Contraseña
+                            <input
+                                v-model="password"
+                                type="password"
+                                minlength="12"
+                                maxlength="72"
+                                autocomplete="new-password"
+                                placeholder="Mínimo 12 caracteres"
+                                required
+                            >
+                            <span class="form-help">Usa al menos 12 caracteres combinando letras y números.</span>
+                        </label>
+                        <label>
+                            Confirmar contraseña
+                            <input
+                                v-model="confirmation"
+                                type="password"
+                                minlength="12"
+                                maxlength="72"
+                                autocomplete="new-password"
+                                placeholder="Repite tu contraseña"
+                                :aria-invalid="passwordsMismatch ? 'true' : undefined"
+                                required
+                            >
+                            <span v-if="passwordsMismatch" class="field-error">Las contraseñas no coinciden.</span>
+                        </label>
+                    </template>
+                    <button
+                        type="submit"
+                        class="button primary login-submit"
+                        :aria-busy="busy || undefined"
+                        :disabled="busy"
+                    >
+                        <LoaderCircle v-if="busy" class="spin" :size="18" aria-hidden="true" />
+                        {{ busy ? 'Procesando…' : token ? 'Guardar contraseña' : 'Enviar enlace a mi correo' }}
+                        <ArrowRight v-if="!busy" :size="18" aria-hidden="true" />
+                    </button>
                 </template>
-                <button class="button primary" :disabled="busy">{{ busy ? 'Procesando…' : token ? 'Guardar contraseña' : 'Enviar enlace a mi correo' }}</button>
-            </template>
-            <a href="/login">Volver al inicio de sesión</a>
-        </form>
-    </main>
+                <a href="/login" class="login-back-link">
+                    <ArrowLeft :size="16" aria-hidden="true" />
+                    Volver al inicio de sesión
+                </a>
+            </form>
+        </main>
+    </div>
 </template>
