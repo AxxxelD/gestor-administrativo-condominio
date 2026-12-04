@@ -691,9 +691,6 @@ onBeforeUnmount(() => {
         </section>
         <section class="login-form-panel">
             <form class="login-form" :aria-busy="busy || undefined" @submit.prevent="signIn">
-                <span class="login-icon" aria-hidden="true">
-                    <Leaf :size="25" />
-                </span>
                 <h2>
                     Bienvenido de nuevo
                 </h2>
