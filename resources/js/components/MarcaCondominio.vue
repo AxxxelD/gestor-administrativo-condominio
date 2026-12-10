@@ -3,7 +3,7 @@ defineProps({
     size: { type: String, default: 'md' },
     compact: { type: Boolean, default: false },
     href: { type: String, default: '' },
-    label: { type: String, default: 'Terrazas del Atlántico' },
+    label: { type: String, default: 'Condominio' },
 });
 
 const emit = defineEmits(['click']);
@@ -29,8 +29,7 @@ const emit = defineEmits(['click']);
             </svg>
         </span>
         <span v-if="!compact" class="brand-wordmark">
-            <span class="brand-title">Terrazas</span>
-            <small>DEL ATLÁNTICO</small>
+            <span class="brand-title">{{ label }}</span>
         </span>
     </component>
 </template>

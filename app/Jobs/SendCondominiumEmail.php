@@ -2,11 +2,12 @@
 
 namespace App\Jobs;
 
-use App\Http\Controllers\DocumentController;
-use App\Models\Charge;
-use App\Models\Delivery;
-use App\Models\PropertyCredit;
-use App\Models\Setting;
+use App\Http\Controllers\ControladorDocumentos;
+use App\Models\Cargo;
+use App\Models\Configuracion;
+use App\Models\CreditoInmueble;
+use App\Models\Envio;
+use App\Services\ServicioGmail;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -25,37 +26,38 @@ class SendCondominiumEmail implements ShouldQueue
     /**
      * Ejecuta el trabajo de envío de correo.
      */
-    public function handle(): void
+    public function handle(?ServicioGmail $gmail = null): void
     {
-        $claimed = Delivery::whereKey($this->deliveryId)->whereIn('status', ['queued', 'failed'])->update(['status' => 'sending']);
+        $gmail ??= app(ServicioGmail::class);
+        $claimed = Envio::whereKey($this->deliveryId)->whereIn('estado', ['queued', 'failed'])->update(['estado' => 'sending']);
         if (! $claimed) {
             return;
         }
-        $delivery = Delivery::findOrFail($this->deliveryId);
-        if (in_array(config('mail.default'), ['log', 'array'], true)) {
-            $delivery->update(['status' => 'preview']);
+        $envio = Envio::findOrFail($this->deliveryId);
+        if ($gmail->usaVistaPrevia()) {
+            $envio->update(['estado' => 'preview']);
 
             return;
         }
         try {
             $pdf = null;
-            $filename = 'aviso-'.$delivery->charge_id.'.pdf';
-            if ($delivery->charge_id) {
-                $pdf = Pdf::loadView('documents.charge', DocumentController::chargeData(Charge::findOrFail($delivery->charge_id)))->setPaper('a4')->output();
-            } elseif ($delivery->property_credit_id) {
-                $credit = PropertyCredit::with('property', 'payment')->findOrFail($delivery->property_credit_id);
-                $pdf = Pdf::loadView('documents.receipt', ['credit' => $credit, 'settings' => Setting::values()])->setPaper('a4')->output();
-                $filename = 'recibo-'.$credit->id.'.pdf';
+            $nombreArchivo = 'aviso-'.$envio->cargo_id.'.pdf';
+            if ($envio->cargo_id) {
+                $pdf = Pdf::loadView('documentos.aviso', ControladorDocumentos::datosDelCargo(Cargo::findOrFail($envio->cargo_id)))->setPaper('a4')->output();
+            } elseif ($envio->credito_inmueble_id) {
+                $credito = CreditoInmueble::with('property', 'payment')->findOrFail($envio->credito_inmueble_id);
+                $pdf = Pdf::loadView('documentos.recibo', ['credit' => $credito, 'settings' => Configuracion::values()])->setPaper('a4')->output();
+                $nombreArchivo = 'recibo-'.$credito->id.'.pdf';
             }
-            Mail::send('emails.delivery', ['delivery' => $delivery], function ($message) use ($delivery, $pdf, $filename): void {
-                $message->to($delivery->recipient)->subject($delivery->subject);
+            Mail::mailer($gmail->transporteActivo())->send('correos.envio', ['delivery' => $envio], function ($message) use ($envio, $pdf, $nombreArchivo): void {
+                $message->to($envio->destinatario)->subject($envio->asunto);
                 if ($pdf !== null) {
-                    $message->attachData($pdf, $filename, ['mime' => 'application/pdf']);
+                    $message->attachData($pdf, $nombreArchivo, ['mime' => 'application/pdf']);
                 }
             });
-            $delivery->update(['status' => 'sent', 'sent_at' => now(), 'error' => null]);
+            $envio->update(['estado' => 'sent', 'fecha_envio' => now(), 'error' => null]);
         } catch (\Throwable $exception) {
-            $delivery->update(['status' => 'failed', 'error' => 'El proveedor no confirmó el envío. Revisa la configuración y el registro del servidor.']);
+            $envio->update(['estado' => 'failed', 'error' => 'El proveedor no confirmó el envío. Revisa la configuración y el registro del servidor.']);
             throw $exception;
         }
     }

@@ -2,17 +2,17 @@
 
 namespace Database\Seeders;
 
-use App\Models\BankAccount;
-use App\Models\ExchangeRate;
-use App\Models\ExpenseTemplate;
-use App\Models\FinancialPeriod;
-use App\Models\Occupancy;
-use App\Models\PeriodItem;
-use App\Models\Person;
-use App\Models\Property;
-use App\Models\Setting;
-use App\Models\User;
-use App\Services\FinanceService;
+use App\Models\Configuracion;
+use App\Models\CuentaBancaria;
+use App\Models\Inmueble;
+use App\Models\Ocupacion;
+use App\Models\PartidaPeriodo;
+use App\Models\PeriodoFinanciero;
+use App\Models\Persona;
+use App\Models\PlantillaGasto;
+use App\Models\TasaCambio;
+use App\Models\Usuario;
+use App\Services\ServicioFinanciero;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,48 +27,48 @@ class DemoSeeder extends Seeder
         if (! app()->environment(['local', 'testing'])) {
             throw new \RuntimeException('Los datos de demostración se crean únicamente en local o pruebas.');
         }
-        if (Property::exists()) {
+        if (Inmueble::exists()) {
             $this->command?->warn('Ya existen inmuebles. Se conservaron los datos actuales.');
 
             return;
         }
         $password = Str::random(20);
         DB::transaction(function () use ($password): void {
-            $finance = app(FinanceService::class);
+            $finanzas = app(ServicioFinanciero::class);
             $start = now()->subMonthNoOverflow()->startOfMonth()->toDateString();
             $paid = now()->subMonthNoOverflow()->startOfMonth()->addDays(5)->toDateString();
-            $today = now()->toDateString();
-            $admin = User::firstOrCreate(['email' => 'admin@condominio.test'], ['name' => 'Administradora de demostración', 'password' => $password, 'role' => 'admin', 'active' => true]);
-            $principal = User::firstOrCreate(['email' => 'super@condominio.test'], ['name' => 'Administrador principal de demostración', 'password' => $password, 'role' => 'admin', 'active' => true]);
-            $principal->forceFill(['manages_administrators' => true])->save();
-            Setting::updateOrCreate(['key' => 'demo'], ['value' => true]);
-            Setting::updateOrCreate(['key' => 'bank_instructions'], ['value' => 'Datos de demostración. Registra la cuenta bancaria real antes de emitir documentos para uso operativo.']);
-            $bank = BankAccount::create(['name' => 'Banco Caroní · Demostración', 'opening_balance_bs_cents' => 75000000, 'opening_date' => $start, 'active' => true]);
-            $finance->setFundOpening('reserve', 50000, $start, $admin->id);
-            $finance->setFundOpening('provision', 36000, $start, $admin->id);
-            $properties = collect();
+            $hoy = now()->toDateString();
+            $admin = Usuario::firstOrCreate(['email' => 'admin@condominio.test'], ['nombre' => 'Administradora de demostración', 'password' => $password, 'rol' => 'admin', 'activo' => true]);
+            Usuario::firstOrCreate(['email' => 'super@condominio.test'], ['nombre' => 'Superusuario de demostración', 'password' => $password, 'rol' => 'superuser', 'activo' => true]);
+            Configuracion::firstOrCreate(['clave_configuracion' => 'condominium_name'], ['valor' => 'Terrazas del Atlántico · Sector C']);
+            Configuracion::updateOrCreate(['clave_configuracion' => 'demo'], ['valor' => true]);
+            Configuracion::updateOrCreate(['clave_configuracion' => 'bank_instructions'], ['valor' => 'Datos de demostración. Registra la cuenta bancaria real antes de emitir documentos para uso operativo.']);
+            $cuenta = CuentaBancaria::create(['nombre' => 'Banco Caroní · Demostración', 'saldo_inicial_centimos_bs' => 75000000, 'fecha_apertura' => $start, 'activo' => true]);
+            $finanzas->establecerAperturaFondo('reserve', 50000, $start, $admin->id);
+            $finanzas->establecerAperturaFondo('provision', 36000, $start, $admin->id);
+            $inmuebles = collect();
             for ($index = 1; $index <= 90; $index++) {
-                $code = str_pad((string) $index, 3, '0', STR_PAD_LEFT);
-                $property = Property::create(['code' => 'TH DEMO-'.$code, 'occupancy_status' => $index % 8 === 0 ? 'rented' : 'occupied', 'active' => true]);
-                $properties->push($property);
-                $person = Person::create(['name' => 'Propietario de prueba '.$code, 'identity_number' => 'DEMO-'.$code, 'email' => 'vecino'.$code.'@example.test', 'phone' => '']);
-                Occupancy::create(['property_id' => $property->id, 'person_id' => $person->id, 'relationship' => 'owner', 'starts_on' => $start]);
+                $codigo = str_pad((string) $index, 3, '0', STR_PAD_LEFT);
+                $inmueble = Inmueble::create(['codigo' => 'TH DEMO-'.$codigo, 'estado_ocupacion' => $index % 8 === 0 ? 'rented' : 'occupied', 'activo' => true]);
+                $inmuebles->push($inmueble);
+                $persona = Persona::create(['nombre' => 'Propietario de prueba '.$codigo, 'numero_identidad' => 'DEMO-'.$codigo, 'email' => 'vecino'.$codigo.'@example.test', 'telefono' => '']);
+                Ocupacion::create(['inmueble_id' => $inmueble->id, 'persona_id' => $persona->id, 'vinculo' => 'owner', 'fecha_inicio' => $start]);
                 if ($index % 8 !== 0) {
-                    Occupancy::create(['property_id' => $property->id, 'person_id' => $person->id, 'relationship' => 'resident', 'starts_on' => $start]);
+                    Ocupacion::create(['inmueble_id' => $inmueble->id, 'persona_id' => $persona->id, 'vinculo' => 'resident', 'fecha_inicio' => $start]);
                 }
             }
-            $finance->setOpeningBalance($properties[0], 3000, $start, $admin->id);
-            $finance->setOpeningBalance($properties[1], -2000, $start, $admin->id);
-            User::firstOrCreate(['email' => 'vecino@condominio.test'], ['name' => 'Vecino de demostración', 'password' => $password, 'role' => 'resident', 'active' => true, 'property_ids' => [$properties[0]->id]]);
-            $previous = FinancialPeriod::create(['month' => substr($start, 0, 7), 'status' => 'draft', 'reserve_basis_points' => 1000]);
-            PeriodItem::create(['financial_period_id' => $previous->id, 'description' => 'Servicios del período · ejemplo', 'category' => 'sector_fixed', 'amount_usd_cents' => 90000, 'is_provision' => false]);
-            $finance->issuePeriod($previous, $admin->id);
-            $finance->recordPayment(['bank_account_id' => $bank->id, 'paid_on' => $paid, 'amount_bs_cents' => 250000, 'rate_micros' => 100000000, 'reference' => 'DEMO-TRANSFERENCIA-001', 'idempotency_key' => (string) Str::uuid(), 'splits' => [['property_id' => $properties[0]->id, 'amount_usd_cents' => 2500]]], $admin->id);
-            $finance->recordExpense(['bank_account_id' => $bank->id, 'paid_on' => $paid, 'amount_bs_cents' => 1200000, 'rate_micros' => 100000000, 'description' => 'Mantenimiento de áreas verdes · ejemplo', 'fund' => 'operating', 'idempotency_key' => (string) Str::uuid()], $admin->id);
-            foreach ([$paid, $today] as $date) {
-                ExchangeRate::create(['date' => $date, 'rate_micros' => 100000000, 'reference_date' => $date, 'source' => 'Demostración · tasa ficticia', 'fetched_at' => now()]);
+            $finanzas->establecerSaldoInicial($inmuebles[0], 3000, $start, $admin->id);
+            $finanzas->establecerSaldoInicial($inmuebles[1], -2000, $start, $admin->id);
+            Usuario::firstOrCreate(['email' => 'vecino@condominio.test'], ['nombre' => 'Vecino de demostración', 'password' => $password, 'rol' => 'resident', 'activo' => true, 'ids_inmuebles' => [$inmuebles[0]->id]]);
+            $anterior = PeriodoFinanciero::create(['mes' => substr($start, 0, 7), 'estado' => 'draft', 'reserva_puntos_basicos' => 1000]);
+            PartidaPeriodo::create(['periodo_financiero_id' => $anterior->id, 'descripcion' => 'Servicios del período · ejemplo', 'categoria' => 'sector_fixed', 'importe_centavos_usd' => 90000, 'es_provision' => false]);
+            $finanzas->emitirPeriodo($anterior, $admin->id);
+            $finanzas->registrarPago(['cuenta_bancaria_id' => $cuenta->id, 'fecha_pago' => $paid, 'importe_centimos_bs' => 250000, 'tasa_millonesimas' => 100000000, 'referencia' => 'DEMO-TRANSFERENCIA-001', 'clave_idempotencia' => (string) Str::uuid(), 'splits' => [['inmueble_id' => $inmuebles[0]->id, 'importe_centavos_usd' => 2500]]], $admin->id);
+            $finanzas->registrarGasto(['cuenta_bancaria_id' => $cuenta->id, 'fecha_pago' => $paid, 'importe_centimos_bs' => 1200000, 'tasa_millonesimas' => 100000000, 'descripcion' => 'Mantenimiento de áreas verdes · ejemplo', 'fondo' => 'operating', 'clave_idempotencia' => (string) Str::uuid()], $admin->id);
+            foreach ([$paid, $hoy] as $date) {
+                TasaCambio::create(['fecha' => $date, 'tasa_millonesimas' => 100000000, 'fecha_referencia' => $date, 'fuente' => 'Demostración · tasa ficticia', 'fecha_consulta' => now()]);
             }
-            $period = FinancialPeriod::create(['month' => now()->format('Y-m'), 'status' => 'draft', 'reserve_basis_points' => 1000]);
+            $periodo = PeriodoFinanciero::create(['mes' => now()->format('Y-m'), 'estado' => 'draft', 'reserva_puntos_basicos' => 1000]);
             $items = [
                 ['sector_fixed', 'Mantenimiento áreas verdes y calles internas', 12000],
                 ['sector_fixed', 'Gestión administrativa', 15000],
@@ -99,8 +99,8 @@ class DemoSeeder extends Seeder
                 ['common_fixed', 'Recolección de maleza', 3096],
             ];
             foreach ($items as $item) {
-                $template = ExpenseTemplate::create(['category' => $item[0], 'description' => $item[1], 'amount_usd_cents' => $item[2], 'is_provision' => $item[3] ?? false, 'recurring' => str_ends_with($item[0], '_fixed'), 'active' => true]);
-                PeriodItem::create($template->only(['category', 'description', 'amount_usd_cents', 'is_provision']) + ['financial_period_id' => $period->id, 'expense_template_id' => $template->id, 'service_date' => $start]);
+                $plantilla = PlantillaGasto::create(['categoria' => $item[0], 'descripcion' => $item[1], 'importe_centavos_usd' => $item[2], 'es_provision' => $item[3] ?? false, 'recurrente' => str_ends_with($item[0], '_fixed'), 'activo' => true]);
+                PartidaPeriodo::create($plantilla->only(['categoria', 'descripcion', 'importe_centavos_usd', 'es_provision']) + ['periodo_financiero_id' => $periodo->id, 'plantilla_gasto_id' => $plantilla->id, 'fecha_servicio' => $start]);
             }
         });
         $this->command?->info('Demostración creada. Cuentas: super@condominio.test, admin@condominio.test, vecino@condominio.test');

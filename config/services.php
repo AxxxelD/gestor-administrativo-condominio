@@ -11,6 +11,23 @@ return [
     |
     */
 
+    'exchange_rates' => [
+        'ca_bundle' => env('EXCHANGE_RATE_CA_BUNDLE'),
+    ],
+
+    'gmail' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+        'redirect' => env('GOOGLE_REDIRECT_URI'),
+        'ca_bundle' => env('GOOGLE_CA_BUNDLE', env('EXCHANGE_RATE_CA_BUNDLE')),
+    ],
+
+    'backups' => [
+        'path' => env('BACKUP_PATH'),
+        'retention_days' => (int) env('BACKUP_RETENTION_DAYS', 30),
+        'mysqldump_binary' => env('MYSQLDUMP_PATH'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

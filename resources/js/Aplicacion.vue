@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import {
     AlertCircle, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, Building2, CalendarDays,
-    Check, Clock, Copy, Download, Eye, EyeOff, FileText, Home, Leaf, LoaderCircle,
+    BookOpen, Check, Clock, Copy, Download, ExternalLink, Eye, EyeOff, FileText, Home, Leaf, LoaderCircle,
     LogOut, Mail, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Settings, ShieldCheck,
     Trash2, Users, Wallet, X,
 } from '@lucide/vue';
@@ -12,7 +12,10 @@ import AccesoCuenta from './components/AccesoCuenta.vue';
 import ReportesDePago from './components/ReportesDePago.vue';
 import MarcaCondominio from './components/MarcaCondominio.vue';
 import IlustracionTerrazas from './components/IlustracionTerrazas.vue';
-import { api, decimalAmount, displayDate, displayMonth, formatMoney, localDate } from './api';
+import SelectorInmueble from './components/SelectorInmueble.vue';
+import { api, importeDecimal, mostrarFecha, mostrarMes, formatearImporte, fechaLocal } from './api';
+
+const props = defineProps({ initialName: { type: String, required: true } });
 
 const navigation = [
     { id: 'home', label: 'Inicio', icon: Home },
@@ -24,27 +27,34 @@ const navigation = [
     { id: 'users', label: 'Usuarios', icon: Users, permission: 'users.manage' },
 ];
 const categories = {
-    sector_fixed: 'Gastos fijos del Sector C',
-    sector_variable: 'Gastos variables del Sector C',
+    sector_fixed: 'Gastos fijos del sector',
+    sector_variable: 'Gastos variables del sector',
     common_fixed: 'Gastos comunes fijos',
     common_variable: 'Gastos comunes variables',
 };
 const occupancyLabels = { occupied: 'Ocupado', rented: 'Alquilado', vacant: 'Desocupado' };
 const relationshipLabels = { owner: 'Propietario', tenant: 'Inquilino', resident: 'Residente' };
-const roleLabels = { admin: 'Administrador', assistant: 'Asistente', resident: 'Residente' };
-const accessPage = window.location.pathname === '/acceso';
+const roleLabels = { superuser: 'Superusuario', admin: 'Administrador', assistant: 'Asistente', resident: 'Residente' };
+const accessPage = ['/acceso', '/acceso/clave'].includes(window.location.pathname);
 const fundLabels = { operating: 'Operativo', reserve: 'Reserva', provision: 'Provisión' };
 const activityLabels = {
     create: 'Creación', update: 'Actualización', save: 'Registro guardado', delete: 'Retiro de borrador',
     issue: 'Emisión de cuotas', payment: 'Pago recibido', expense: 'Gasto pagado', void: 'Anulación',
     opening: 'Apertura de saldo', attach: 'Comprobante adjunto', load_recurring: 'Carga de gastos habituales',
     rate: 'Registro de tasa', settings: 'Configuración', email_prepare: 'Preparación de correo',
+    invite: 'Envío de invitación', submit_payment: 'Reporte de transferencia', review_payment: 'Revisión de transferencia',
+    gmail_connect: 'Conexión de Gmail', gmail_disconnect: 'Desconexión de Gmail', gmail_test: 'Correo de prueba',
+    gmail_credentials: 'Credenciales de Google Cloud',
 };
 const entityLabels = {
     properties: 'Inmueble', people: 'Persona', occupancies: 'Relación con inmueble', financial_periods: 'Período',
     period_items: 'Concepto', expense_templates: 'Gasto habitual', bank_accounts: 'Cuenta bancaria',
     payments: 'Pago', expenses: 'Gasto', users: 'Usuario', exchange_rates: 'Tasa', deliveries: 'Correo',
     settings: 'Configuración', fund_openings: 'Fondo',
+    inmuebles: 'Inmueble', personas: 'Persona', ocupaciones: 'Relación con inmueble', periodos_financieros: 'Período',
+    partidas_periodo: 'Concepto', plantillas_gasto: 'Gasto habitual', cuentas_bancarias: 'Cuenta bancaria',
+    pagos: 'Pago', gastos: 'Gasto', usuarios: 'Usuario', tasas_cambio: 'Tasa', envios: 'Correo',
+    configuraciones: 'Configuración', aperturas_fondo: 'Fondo', reportes_pago: 'Reporte de pago',
 };
 const permissionLabels = {
     'community.view': 'Consultar comunidad', 'community.manage': 'Gestionar comunidad',
@@ -52,7 +62,7 @@ const permissionLabels = {
     'payments.view': 'Consultar pagos', 'payments.manage': 'Registrar y verificar pagos',
     'treasury.view': 'Consultar gastos y bancos', 'treasury.manage': 'Gestionar gastos y fondos',
     'reports.view': 'Consultar documentos', 'communications.manage': 'Enviar correos',
-    'users.manage': 'Administrar usuarios', 'settings.manage': 'Modificar configuración',
+    'users.manage': 'Administrar usuarios',
 };
 
 const user = ref(null);
@@ -64,11 +74,11 @@ const busy = ref(false);
 const mobileMenu = ref(false);
 const mobileMenuButtonRef = ref(null);
 const page = ref('home');
-const communityTab = ref('properties');
-const treasuryTab = ref('expenses');
-const documentsTab = ref('charges');
+const pestanaComunidad = ref('properties');
+const pestanaTesoreria = ref('expenses');
+const pestanaDocumentos = ref('charges');
 const search = ref('');
-const selectedPeriodId = ref(null);
+const idPeriodoSeleccionado = ref(null);
 const error = ref('');
 const notice = ref('');
 const dialog = ref(null);
@@ -76,23 +86,77 @@ const dialogError = ref('');
 const fieldErrors = ref({});
 const confirmAction = ref(null);
 const confirming = ref(false);
-const propertyFilter = ref('all');
-const propertySort = ref('code');
-const paymentFilters = reactive({ search: '', bank: '', month: '', status: 'all' });
-const paymentsPage = ref(1);
-const expenseFilters = reactive({ search: '', bank: '', fund: 'all', month: '' });
-const expensesPage = ref(1);
-const chargeFilters = reactive({ search: '', periodId: '' });
-const chargesPage = ref(1);
-const deliveryFilters = reactive({ search: '', status: 'all' });
-const deliveriesPage = ref(1);
+const filtroInmueble = ref('all');
+const ordenInmuebles = ref('code');
+const filtrosPagos = reactive({ search: '', bank: '', month: '', status: 'all' });
+const paginaPagos = ref(1);
+const filtrosGastos = reactive({ search: '', bank: '', fund: 'all', month: '' });
+const paginaGastos = ref(1);
+const filtrosCargos = reactive({ search: '', periodId: '' });
+const paginaCargos = ref(1);
+const filtrosEnvios = reactive({ search: '', status: 'all' });
+const paginaEnvios = ref(1);
 const PAGE_SIZE = 25;
 const CHARGES_PAGE_SIZE = 30;
 const form = reactive({});
 const login = reactive({ email: '', password: '', remember: false });
-const showLoginPassword = ref(false);
+const mostrarClaveAcceso = ref(false);
 const copiedInvitation = ref(false);
 const invitationInputRef = ref(null);
+const copiedRedirectUri = ref(false);
+const redirectUriInputRef = ref(null);
+const gmailBusy = ref(false);
+const gmailMessage = ref('');
+const gmailError = ref('');
+const testEmailRecipient = ref('');
+const showGmailGuide = ref(false);
+const gmailCredentials = reactive({ client_id: '', client_secret: '' });
+const gmailCredentialErrors = ref({});
+const gmailRedirectNeedsHttps = computed(() => {
+    const uri = workspace.gmail?.redirect_uri ?? '';
+    return uri.startsWith('http://') && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri);
+});
+const gmailGuideSteps = computed(() => {
+    const status = workspace.gmail ?? {};
+    return [
+        {
+            title: 'Crea un proyecto en Google Cloud',
+            text: 'Entra con la cuenta de Google del condominio y crea un proyecto con un nombre como «Condominio».',
+            link: 'https://console.cloud.google.com/projectcreate', linkLabel: 'Crear proyecto',
+            done: Boolean(status.configured),
+        },
+        {
+            title: 'Habilita la API de Gmail',
+            text: 'Con el proyecto seleccionado, abre la API de Gmail (gmail.googleapis.com) y pulsa «Habilitar».',
+            link: 'https://console.cloud.google.com/apis/library/gmail.googleapis.com', linkLabel: 'Abrir API de Gmail',
+            done: Boolean(status.configured),
+        },
+        {
+            title: 'Configura la pantalla de consentimiento',
+            text: 'Elige el tipo «Externo», escribe el nombre del condominio y tu correo de soporte. Al terminar, pulsa «Publicar aplicación» para dejarla «En producción»; si queda en modo de prueba, la conexión caduca cada 7 días.',
+            link: 'https://console.cloud.google.com/auth/branding', linkLabel: 'Abrir pantalla de consentimiento',
+            done: Boolean(status.configured),
+        },
+        {
+            title: 'Crea el ID de cliente OAuth',
+            text: 'En «Clientes», crea un cliente de tipo «Aplicación web» y pega en «URI de redireccionamiento autorizados» la dirección que aparece abajo.',
+            link: 'https://console.cloud.google.com/auth/clients', linkLabel: 'Abrir clientes OAuth',
+            redirect: true,
+            done: Boolean(status.configured),
+        },
+        {
+            title: 'Pega aquí el ID y el secreto del cliente',
+            text: 'Google los muestra al crear el cliente. Se guardan cifrados en la base de datos; nadie más los verá en la aplicación.',
+            credentials: true,
+            done: Boolean(status.configured),
+        },
+        {
+            title: 'Conecta la cuenta y envía una prueba',
+            text: 'Pulsa «Conectar cuenta de Gmail», elige la cuenta del condominio, acepta el permiso para enviar correos y luego usa «Enviar correo de prueba».',
+            done: Boolean(status.connected),
+        },
+    ];
+});
 const accounts = ref([]);
 const availablePermissions = ref(Object.keys(permissionLabels));
 const statement = ref(null);
@@ -100,33 +164,56 @@ const attachmentFile = ref(null);
 const workspace = reactive({
     dashboard: {}, properties: [], people: [], occupancies: [], periods: [], items: [],
     banks: [], payments: [], submissions: [], expenses: [], templates: [], rates: [], settings: {},
-    charges: [], deliveries: [], fund_openings: [], audit: [], mail_mode: 'log',
+    charges: [], deliveries: [], fund_openings: [], audit: [], mail_mode: 'log', gmail: null,
 });
 
 const can = (permission) => !permission || user.value?.capabilities?.includes(permission);
+const condominiumName = computed(() => workspace.settings.condominium_name ?? props.initialName);
+let settingsRequest = 0;
+let settingsChannel;
+
+function aplicarConfiguracion(settings) {
+    settingsRequest++;
+    workspace.settings = settings;
+}
+
+async function actualizarConfiguracion() {
+    if (document.hidden) return;
+    const request = ++settingsRequest;
+    try {
+        const settings = await api('/api/condominium');
+        if (request === settingsRequest) aplicarConfiguracion(settings);
+    } catch {
+        // Una pestaña sin conexión conserva la última configuración recibida.
+    }
+}
+
+watch(condominiumName, (name) => { document.title = `${name} · Gestión del condominio`; });
 const visibleNavigation = computed(() => navigation.filter((item) => can(item.permission)));
 const currentNavigation = computed(() => navigation.find((item) => item.id === page.value) ?? navigation[0]);
-const selectedPeriod = computed(() => workspace.periods.find((period) => period.id === Number(selectedPeriodId.value)));
-const periodItems = computed(() => workspace.items.filter((item) => item.financial_period_id === selectedPeriod.value?.id));
-const activeOccupancies = computed(() => workspace.occupancies.filter((occupancy) => {
-    const today = localDate();
+const periodoSeleccionado = computed(() => workspace.periods.find((period) => period.id === Number(idPeriodoSeleccionado.value)));
+const partidasPeriodo = computed(() => workspace.items.filter((item) => item.financial_period_id === periodoSeleccionado.value?.id));
+const ocupacionesVigentes = computed(() => workspace.occupancies.filter((occupancy) => {
+    const today = fechaLocal();
     return String(occupancy.starts_on).slice(0, 10) <= today && (!occupancy.ends_on || String(occupancy.ends_on).slice(0, 10) >= today);
 }));
-const periodSummary = computed(() => {
-    if (!selectedPeriod.value) return {};
-    if (selectedPeriod.value.status === 'issued') return selectedPeriod.value;
+const resumenPeriodo = computed(() => {
+    if (!periodoSeleccionado.value) return {};
+    if (periodoSeleccionado.value.status === 'issued') return periodoSeleccionado.value;
 
-    const net = periodItems.value.reduce((sum, item) => sum + Number(item.amount_usd_cents), 0);
-    const reserve = Math.round(net * selectedPeriod.value.reserve_basis_points / 10000);
+    const net = partidasPeriodo.value.reduce((sum, item) => sum + Number(item.amount_usd_cents), 0);
+    const reserve = Math.round(net * periodoSeleccionado.value.reserve_basis_points / 10000);
     const total = net + reserve;
-    const unit = Math.round(total / 90);
+    const units = workspace.settings.units_count;
+    const unit = Math.round(total / units);
 
     return {
         net_usd_cents: net,
         reserve_usd_cents: reserve,
         total_usd_cents: total,
         unit_charge_usd_cents: unit,
-        rounding_adjustment_usd_cents: unit * 90 - total,
+        units_count: units,
+        rounding_adjustment_usd_cents: unit * units - total,
     };
 });
 const rateEquivalentCents = computed(() => {
@@ -134,42 +221,42 @@ const rateEquivalentCents = computed(() => {
     return Math.round(Number(form.amount_bs || 0) / Number(form.rate) * 100);
 });
 const splitCents = computed(() => (form.splits ?? []).reduce((total, split) => total + Math.round(Number(split.amount_usd || 0) * 100), 0));
-const searchedProperties = computed(() => workspace.properties.filter((property) => {
-    const related = activeOccupancies.value.filter((occupancy) => occupancy.property_id === property.id);
-    const names = related.map((occupancy) => personName(occupancy.person_id)).join(' ');
+const inmueblesEncontrados = computed(() => workspace.properties.filter((property) => {
+    const related = ocupacionesVigentes.value.filter((occupancy) => occupancy.property_id === property.id);
+    const names = related.map((occupancy) => nombrePersona(occupancy.person_id)).join(' ');
     return `${property.code} ${names}`.toLowerCase().includes(search.value.toLowerCase());
 }));
-const propertyFilterCounts = computed(() => {
-    const all = searchedProperties.value;
+const conteosPorFiltroInmueble = computed(() => {
+    const all = inmueblesEncontrados.value;
     return {
         all: all.length,
-        debt: all.filter((p) => p.active && balanceFor(p) > 0).length,
-        solvent: all.filter((p) => p.active && balanceFor(p) <= 0).length,
+        debt: all.filter((p) => p.active && saldoDe(p) > 0).length,
+        solvent: all.filter((p) => p.active && saldoDe(p) <= 0).length,
         rented: all.filter((p) => p.occupancy_status === 'rented').length,
         inactive: all.filter((p) => !p.active).length,
     };
 });
-const filteredProperties = computed(() => {
-    const list = searchedProperties.value.filter((property) => {
-        if (propertyFilter.value === 'debt') return property.active && balanceFor(property) > 0;
-        if (propertyFilter.value === 'solvent') return property.active && balanceFor(property) <= 0;
-        if (propertyFilter.value === 'rented') return property.occupancy_status === 'rented';
-        if (propertyFilter.value === 'inactive') return !property.active;
+const inmueblesFiltrados = computed(() => {
+    const list = inmueblesEncontrados.value.filter((property) => {
+        if (filtroInmueble.value === 'debt') return property.active && saldoDe(property) > 0;
+        if (filtroInmueble.value === 'solvent') return property.active && saldoDe(property) <= 0;
+        if (filtroInmueble.value === 'rented') return property.occupancy_status === 'rented';
+        if (filtroInmueble.value === 'inactive') return !property.active;
         return true;
     });
-    if (propertySort.value === 'debt_desc') {
-        return [...list].sort((a, b) => balanceFor(b) - balanceFor(a) || a.code.localeCompare(b.code));
+    if (ordenInmuebles.value === 'debt_desc') {
+        return [...list].sort((a, b) => saldoDe(b) - saldoDe(a) || a.code.localeCompare(b.code));
     }
-    if (propertySort.value === 'credit_desc') {
-        return [...list].sort((a, b) => balanceFor(a) - balanceFor(b) || a.code.localeCompare(b.code));
+    if (ordenInmuebles.value === 'credit_desc') {
+        return [...list].sort((a, b) => saldoDe(a) - saldoDe(b) || a.code.localeCompare(b.code));
     }
     return list;
 });
-const filteredPeople = computed(() => workspace.people.filter((person) => `${person.name} ${person.identity_number} ${person.email}`.toLowerCase().includes(search.value.toLowerCase())));
-const pendingSubmissionsCount = computed(() => workspace.submissions.filter((item) => item.status === 'pending').length);
-const solvencyStats = computed(() => {
+const personasFiltradas = computed(() => workspace.people.filter((person) => `${person.name} ${person.identity_number} ${person.email}`.toLowerCase().includes(search.value.toLowerCase())));
+const cantidadReportesPendientes = computed(() => workspace.submissions.filter((item) => item.status === 'pending').length);
+const estadisticasSolvencia = computed(() => {
     const active = workspace.properties.filter((property) => property.active);
-    const solvent = active.filter((property) => balanceFor(property) <= 0).length;
+    const solvent = active.filter((property) => saldoDe(property) <= 0).length;
     const withDebt = active.length - solvent;
     return {
         active: active.length,
@@ -181,87 +268,87 @@ const solvencyStats = computed(() => {
 function monthList(records, field) {
     return [...new Set(records.map((item) => String(item[field] ?? '').slice(0, 7)).filter(Boolean))].sort().reverse();
 }
-const paymentMonths = computed(() => monthList(workspace.payments, 'paid_on'));
-const filteredPayments = computed(() => workspace.payments.filter((payment) => {
-    const query = paymentFilters.search.trim().toLowerCase();
+const mesesPagos = computed(() => monthList(workspace.payments, 'paid_on'));
+const pagosFiltrados = computed(() => workspace.payments.filter((payment) => {
+    const query = filtrosPagos.search.trim().toLowerCase();
     if (query && !String(payment.reference ?? '').toLowerCase().includes(query)) return false;
-    if (paymentFilters.bank && String(payment.bank_account_id) !== String(paymentFilters.bank)) return false;
-    if (paymentFilters.month && !String(payment.paid_on ?? '').startsWith(paymentFilters.month)) return false;
+    if (filtrosPagos.bank && String(payment.bank_account_id) !== String(filtrosPagos.bank)) return false;
+    if (filtrosPagos.month && !String(payment.paid_on ?? '').startsWith(filtrosPagos.month)) return false;
     const isVoid = ['void', 'voided'].includes(payment.status);
-    if (paymentFilters.status === 'posted' && isVoid) return false;
-    if (paymentFilters.status === 'voided' && !isVoid) return false;
+    if (filtrosPagos.status === 'posted' && isVoid) return false;
+    if (filtrosPagos.status === 'voided' && !isVoid) return false;
     return true;
 }));
-const paymentsTotalPages = computed(() => Math.max(1, Math.ceil(filteredPayments.value.length / PAGE_SIZE)));
-const paginatedPayments = computed(() => filteredPayments.value.slice((paymentsPage.value - 1) * PAGE_SIZE, paymentsPage.value * PAGE_SIZE));
+const paymentsTotalPages = computed(() => Math.max(1, Math.ceil(pagosFiltrados.value.length / PAGE_SIZE)));
+const pagosPaginados = computed(() => pagosFiltrados.value.slice((paginaPagos.value - 1) * PAGE_SIZE, paginaPagos.value * PAGE_SIZE));
 
-const expenseMonths = computed(() => monthList(workspace.expenses, 'paid_on'));
-const filteredExpenses = computed(() => workspace.expenses.filter((expense) => {
-    const query = expenseFilters.search.trim().toLowerCase();
+const mesesGastos = computed(() => monthList(workspace.expenses, 'paid_on'));
+const gastosFiltrados = computed(() => workspace.expenses.filter((expense) => {
+    const query = filtrosGastos.search.trim().toLowerCase();
     if (query && !`${expense.description} ${expense.reference ?? ''}`.toLowerCase().includes(query)) return false;
-    if (expenseFilters.bank && String(expense.bank_account_id) !== String(expenseFilters.bank)) return false;
-    if (expenseFilters.fund !== 'all' && expense.fund !== expenseFilters.fund) return false;
-    if (expenseFilters.month && !String(expense.paid_on ?? '').startsWith(expenseFilters.month)) return false;
+    if (filtrosGastos.bank && String(expense.bank_account_id) !== String(filtrosGastos.bank)) return false;
+    if (filtrosGastos.fund !== 'all' && expense.fund !== filtrosGastos.fund) return false;
+    if (filtrosGastos.month && !String(expense.paid_on ?? '').startsWith(filtrosGastos.month)) return false;
     return true;
 }));
-const expensesTotalPages = computed(() => Math.max(1, Math.ceil(filteredExpenses.value.length / PAGE_SIZE)));
-const paginatedExpenses = computed(() => filteredExpenses.value.slice((expensesPage.value - 1) * PAGE_SIZE, expensesPage.value * PAGE_SIZE));
+const expensesTotalPages = computed(() => Math.max(1, Math.ceil(gastosFiltrados.value.length / PAGE_SIZE)));
+const gastosPaginados = computed(() => gastosFiltrados.value.slice((paginaGastos.value - 1) * PAGE_SIZE, paginaGastos.value * PAGE_SIZE));
 
-const filteredCharges = computed(() => workspace.charges.filter((charge) => {
-    const query = chargeFilters.search.trim().toLowerCase();
-    const code = propertyCode(charge.property_id).toLowerCase();
+const cargosFiltrados = computed(() => workspace.charges.filter((charge) => {
+    const query = filtrosCargos.search.trim().toLowerCase();
+    const code = codigoInmueble(charge.property_id).toLowerCase();
     const desc = String(charge.description ?? 'Cuota del condominio').toLowerCase();
     if (query && !`${code} ${desc}`.includes(query)) return false;
-    if (chargeFilters.periodId && String(charge.financial_period_id) !== String(chargeFilters.periodId)) return false;
+    if (filtrosCargos.periodId && String(charge.financial_period_id) !== String(filtrosCargos.periodId)) return false;
     return true;
 }));
-const chargesTotalPages = computed(() => Math.max(1, Math.ceil(filteredCharges.value.length / CHARGES_PAGE_SIZE)));
-const paginatedCharges = computed(() => filteredCharges.value.slice((chargesPage.value - 1) * CHARGES_PAGE_SIZE, chargesPage.value * CHARGES_PAGE_SIZE));
+const chargesTotalPages = computed(() => Math.max(1, Math.ceil(cargosFiltrados.value.length / CHARGES_PAGE_SIZE)));
+const cargosPaginados = computed(() => cargosFiltrados.value.slice((paginaCargos.value - 1) * CHARGES_PAGE_SIZE, paginaCargos.value * CHARGES_PAGE_SIZE));
 
-const filteredDeliveries = computed(() => workspace.deliveries.filter((delivery) => {
-    const query = deliveryFilters.search.trim().toLowerCase();
+const enviosFiltrados = computed(() => workspace.deliveries.filter((delivery) => {
+    const query = filtrosEnvios.search.trim().toLowerCase();
     const recipient = String(delivery.recipient ?? delivery.email ?? delivery.to_email ?? '').toLowerCase();
     if (query && !`${delivery.subject ?? ''} ${recipient}`.toLowerCase().includes(query)) return false;
-    if (deliveryFilters.status !== 'all' && delivery.status !== deliveryFilters.status) return false;
+    if (filtrosEnvios.status !== 'all' && delivery.status !== filtrosEnvios.status) return false;
     return true;
 }));
-const deliveriesTotalPages = computed(() => Math.max(1, Math.ceil(filteredDeliveries.value.length / PAGE_SIZE)));
-const paginatedDeliveries = computed(() => filteredDeliveries.value.slice((deliveriesPage.value - 1) * PAGE_SIZE, deliveriesPage.value * PAGE_SIZE));
+const deliveriesTotalPages = computed(() => Math.max(1, Math.ceil(enviosFiltrados.value.length / PAGE_SIZE)));
+const enviosPaginados = computed(() => enviosFiltrados.value.slice((paginaEnvios.value - 1) * PAGE_SIZE, paginaEnvios.value * PAGE_SIZE));
 
-watch(paymentFilters, () => { paymentsPage.value = 1; });
-watch(expenseFilters, () => { expensesPage.value = 1; });
-watch(chargeFilters, () => { chargesPage.value = 1; });
-watch(deliveryFilters, () => { deliveriesPage.value = 1; });
-const recentMovements = computed(() => [
+watch(filtrosPagos, () => { paginaPagos.value = 1; });
+watch(filtrosGastos, () => { paginaGastos.value = 1; });
+watch(filtrosCargos, () => { paginaCargos.value = 1; });
+watch(filtrosEnvios, () => { paginaEnvios.value = 1; });
+const movimientosRecientes = computed(() => [
     ...workspace.payments.map((payment) => ({ ...payment, type: 'payment', label: `Transferencia ${payment.reference}`, direction: 'in' })),
     ...workspace.expenses.map((expense) => ({ ...expense, type: 'expense', label: expense.description, direction: 'out' })),
 ].sort((a, b) => String(b.paid_on).localeCompare(String(a.paid_on)) || b.id - a.id).slice(0, 6));
 const maximumCashFlow = computed(() => Math.max(Number(workspace.dashboard.collected_month_bs_cents || 0), Number(workspace.dashboard.spent_month_bs_cents || 0), 1));
 const currentDateLabel = new Intl.DateTimeFormat('es-VE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Caracas' }).format(new Date());
 
-function personName(id) {
+function nombrePersona(id) {
     return workspace.people.find((person) => person.id === Number(id))?.name ?? 'Sin asignar';
 }
 
-function propertyCode(id) {
+function codigoInmueble(id) {
     return workspace.properties.find((property) => property.id === Number(id))?.code ?? '—';
 }
 
-function bankName(id) {
+function nombreBanco(id) {
     return workspace.banks.find((bank) => bank.id === Number(id))?.name ?? '—';
 }
 
-function occupantsFor(propertyId, relationship) {
-    return activeOccupancies.value
+function ocupantesDe(propertyId, relationship) {
+    return ocupacionesVigentes.value
         .filter((occupancy) => occupancy.property_id === propertyId && (!relationship || occupancy.relationship === relationship))
-        .map((occupancy) => personName(occupancy.person_id)).join(', ') || 'Sin asignar';
+        .map((occupancy) => nombrePersona(occupancy.person_id)).join(', ') || 'Sin asignar';
 }
 
-function balanceFor(property) {
+function saldoDe(property) {
     return Number(property.balance_usd_cents ?? property.debt_usd_cents ?? 0);
 }
 
-function chargeTotal(charge) {
+function totalCargo(charge) {
     return Number(charge.principal_usd_cents ?? 0) + Number(charge.reserve_usd_cents ?? 0);
 }
 
@@ -270,7 +357,7 @@ function setForm(values) {
     Object.assign(form, values);
 }
 
-function openDialog(kind, title, path, values, options = {}) {
+function abrirDialogo(kind, title, path, values, options = {}) {
     dialogError.value = '';
     fieldErrors.value = {};
     copiedInvitation.value = false;
@@ -278,7 +365,7 @@ function openDialog(kind, title, path, values, options = {}) {
     dialog.value = { kind, title, path, method: 'POST', ...options };
 }
 
-async function copyInvitationUrl() {
+async function copiarEnlaceInvitacion() {
     if (!form.url) return;
     try {
         if (navigator.clipboard?.writeText) {
@@ -294,127 +381,218 @@ async function copyInvitationUrl() {
     }
 }
 
-function openProperty(property = null) {
-    openDialog('property', property ? 'Editar inmueble' : 'Agregar inmueble', `/api/properties${property ? `/${property.id}` : ''}`, {
+function abrirInmueble(property = null) {
+    abrirDialogo('property', property ? 'Editar inmueble' : 'Agregar inmueble', `/api/properties${property ? `/${property.id}` : ''}`, {
         code: property?.code ?? '', occupancy_status: property?.occupancy_status ?? 'occupied', active: property?.active ?? true,
     }, { method: property ? 'PUT' : 'POST' });
 }
 
-function openPerson(person = null) {
-    openDialog('person', person ? 'Editar persona' : 'Agregar persona', `/api/people${person ? `/${person.id}` : ''}`, {
+function abrirPersona(person = null) {
+    abrirDialogo('person', person ? 'Editar persona' : 'Agregar persona', `/api/people${person ? `/${person.id}` : ''}`, {
         name: person?.name ?? '', identity_number: person?.identity_number ?? '', email: person?.email ?? '', phone: person?.phone ?? '',
     }, { method: person ? 'PUT' : 'POST' });
 }
 
-function openOccupancy(occupancy = null) {
-    openDialog('occupancy', occupancy ? 'Editar relación con inmueble' : 'Vincular persona e inmueble', `/api/occupancies${occupancy ? `/${occupancy.id}` : ''}`, {
-        property_id: occupancy?.property_id ?? '', person_id: occupancy?.person_id ?? '', relationship: occupancy?.relationship ?? 'owner',
-        starts_on: occupancy?.starts_on?.slice(0, 10) ?? localDate(), ends_on: occupancy?.ends_on?.slice(0, 10) ?? '',
+function abrirOcupacion(occupancy = null) {
+    abrirDialogo('occupancy', occupancy ? 'Editar relación con inmueble' : 'Vincular persona e inmueble', `/api/occupancies${occupancy ? `/${occupancy.id}` : ''}`, {
+        property_id: occupancy?.property_id ?? '', person_id: occupancy?.person_id ?? '', relationship: occupancy?.relationship ?? 'owner', payment_responsible: occupancy?.payment_responsible ?? false,
+        starts_on: occupancy?.starts_on?.slice(0, 10) ?? fechaLocal(), ends_on: occupancy?.ends_on?.slice(0, 10) ?? '',
     }, { method: occupancy ? 'PUT' : 'POST' });
 }
 
-function openOpening(property) {
-    openDialog('opening', `Saldo inicial · ${property.code}`, `/api/properties/${property.id}/opening`, { amount_usd: '', date: localDate() });
+function abrirSaldoInicial(property) {
+    abrirDialogo('opening', `Saldo inicial · ${property.code}`, `/api/properties/${property.id}/opening`, { amount_usd: '', date: fechaLocal() });
 }
 
-function openPeriod() {
-    openDialog('period', 'Preparar un nuevo período', '/api/periods', { month: localDate().slice(0, 7), reserve_percentage: 10 });
+function abrirPeriodo() {
+    abrirDialogo('period', 'Preparar un nuevo período', '/api/periods', { month: fechaLocal().slice(0, 7), reserve_percentage: 10 });
 }
 
-function openItem(item = null) {
-    openDialog('item', item ? 'Editar concepto del período' : 'Agregar concepto al período', item ? `/api/items/${item.id}` : `/api/periods/${selectedPeriod.value.id}/items`, {
-        description: item?.description ?? '', category: item?.category ?? 'sector_fixed', amount_usd: item ? decimalAmount(item.amount_usd_cents) : '', is_provision: item?.is_provision ?? false,
+function abrirPartida(item = null) {
+    abrirDialogo('item', item ? 'Editar concepto del período' : 'Agregar concepto al período', item ? `/api/items/${item.id}` : `/api/periods/${periodoSeleccionado.value.id}/items`, {
+        description: item?.description ?? '', category: item?.category ?? 'sector_fixed', amount_usd: item ? importeDecimal(item.amount_usd_cents) : '', is_provision: item?.is_provision ?? false,
         service_date: item?.service_date?.slice(0, 10) ?? '',
     }, { method: item ? 'PUT' : 'POST' });
 }
 
-function openTemplate(template = null) {
-    openDialog('template', template ? 'Editar gasto habitual' : 'Agregar gasto habitual', `/api/templates${template ? `/${template.id}` : ''}`, {
-        description: template?.description ?? '', category: template?.category ?? 'sector_fixed', amount_usd: template ? decimalAmount(template.amount_usd_cents) : '',
+function abrirPlantilla(template = null) {
+    abrirDialogo('template', template ? 'Editar gasto habitual' : 'Agregar gasto habitual', `/api/templates${template ? `/${template.id}` : ''}`, {
+        description: template?.description ?? '', category: template?.category ?? 'sector_fixed', amount_usd: template ? importeDecimal(template.amount_usd_cents) : '',
         recurring: template?.recurring ?? true, active: template?.active ?? true, is_provision: template?.is_provision ?? false,
     }, { method: template ? 'PUT' : 'POST' });
 }
 
-function openBank() {
-    openDialog('bank', 'Agregar cuenta bancaria', '/api/banks', { name: '', opening_balance_bs: '0.00' });
+function abrirCuentaBancaria() {
+    abrirDialogo('bank', 'Agregar cuenta bancaria', '/api/banks', { name: '', opening_balance_bs: '0.00' });
 }
 
-function openFund() {
-    openDialog('fund', 'Registrar apertura de fondo', '/api/funds/opening', { fund: 'reserve', amount_usd: '', date: localDate() });
+function abrirFondo() {
+    abrirDialogo('fund', 'Registrar apertura de fondo', '/api/funds/opening', { fund: 'reserve', amount_usd: '', date: fechaLocal() });
 }
 
-function openAttachment(item) {
+function abrirAdjunto(item) {
     attachmentFile.value = null;
-    openDialog('attachment', `Comprobante · ${item.description}`, `/api/items/${item.id}/attachment`, {}, { submitLabel: 'Guardar comprobante' });
+    abrirDialogo('attachment', `Comprobante · ${item.description}`, `/api/items/${item.id}/attachment`, {}, { submitLabel: 'Guardar comprobante' });
 }
 
-function openRate() {
-    openDialog('rate', 'Registrar tasa de cambio', '/api/rates', { date: localDate(), rate: '', reason: '' });
+function abrirTasa() {
+    abrirDialogo('rate', 'Registrar tasa de cambio', '/api/rates', { date: fechaLocal(), rate: '', reason: '' });
 }
 
-function openSettings() {
-    openDialog('settings', 'Configuración del condominio', '/api/settings', {
+function abrirConfiguracion() {
+    gmailMessage.value = '';
+    gmailError.value = '';
+    copiedRedirectUri.value = false;
+    showGmailGuide.value = false;
+    gmailCredentialErrors.value = {};
+    gmailCredentials.client_id = '';
+    gmailCredentials.client_secret = '';
+    testEmailRecipient.value = workspace.settings.contact_email || workspace.gmail?.email || user.value?.email || '';
+    abrirDialogo('settings', 'Configuración del condominio', '/api/settings', {
         condominium_name: workspace.settings.condominium_name ?? '', rif: workspace.settings.rif ?? '',
+        units_count: workspace.settings.units_count,
         contact_email: workspace.settings.contact_email ?? '', bank_instructions: workspace.settings.bank_instructions ?? '',
         notes: workspace.settings.notes ?? '',
+        demo: Boolean(workspace.settings.demo),
     }, { method: 'PUT', wide: true });
 }
 
-function openAudit() {
-    openDialog('audit', 'Registro de actividad', '', {}, { readonly: true, wide: true });
+async function copiarUriRedireccion() {
+    const uri = workspace.gmail?.redirect_uri;
+    if (!uri) return;
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(uri);
+        } else if (redirectUriInputRef.value instanceof HTMLInputElement) {
+            redirectUriInputRef.value.select();
+            document.execCommand('copy');
+        }
+        copiedRedirectUri.value = true;
+        setTimeout(() => { copiedRedirectUri.value = false; }, 2500);
+    } catch {
+        redirectUriInputRef.value?.select();
+    }
 }
 
-function paymentDefaults() {
-    const storedRate = workspace.rates.find((rate) => rate.date?.slice(0, 10) === localDate());
+async function guardarCredencialesGmail() {
+    if (gmailBusy.value) return;
+    gmailBusy.value = true;
+    gmailMessage.value = '';
+    gmailError.value = '';
+    gmailCredentialErrors.value = {};
+    try {
+        const result = await api('/api/gmail/credentials', {
+            method: 'PUT',
+            body: { client_id: gmailCredentials.client_id, client_secret: gmailCredentials.client_secret || null },
+        });
+        workspace.gmail = result.gmail;
+        workspace.mail_mode = result.mail_mode;
+        gmailCredentials.client_id = '';
+        gmailCredentials.client_secret = '';
+        gmailMessage.value = result.message;
+    } catch (failure) {
+        gmailCredentialErrors.value = failure.errors ?? {};
+        gmailError.value = Object.values(failure.errors ?? {}).flat().join(' ') || failure.message;
+    } finally {
+        gmailBusy.value = false;
+    }
+}
+
+async function desconectarGmail() {
+    if (gmailBusy.value) return;
+    gmailBusy.value = true;
+    gmailMessage.value = '';
+    gmailError.value = '';
+    try {
+        const result = await api('/api/gmail', { method: 'DELETE' });
+        workspace.gmail = result.gmail;
+        workspace.mail_mode = result.mail_mode;
+        gmailMessage.value = result.message;
+    } catch (failure) {
+        gmailError.value = failure.message;
+    } finally {
+        gmailBusy.value = false;
+    }
+}
+
+async function enviarCorreoPrueba() {
+    if (gmailBusy.value) return;
+    gmailBusy.value = true;
+    gmailMessage.value = '';
+    gmailError.value = '';
+    try {
+        const result = await api('/api/gmail/test', {
+            method: 'POST',
+            body: { recipient: testEmailRecipient.value || null },
+        });
+        gmailMessage.value = result.message;
+    } catch (failure) {
+        gmailError.value = Object.values(failure.errors ?? {}).flat().join(' ') || failure.message;
+    } finally {
+        gmailBusy.value = false;
+    }
+}
+
+function abrirAuditoria() {
+    abrirDialogo('audit', 'Registro de actividad', '', {}, { readonly: true, wide: true });
+}
+
+function valoresInicialesPago() {
+    const storedRate = workspace.rates.find((rate) => rate.date?.slice(0, 10) === fechaLocal());
     return {
-        bank_account_id: workspace.banks.find((bank) => bank.active)?.id ?? '', paid_on: localDate(), amount_bs: '',
-        rate: storedRate ? Number(storedRate.rate_micros) / 1000000 : '', rate_date: localDate(),
-        rate_source: storedRate?.source ?? '', rate_reference_date: storedRate?.reference_date ?? localDate(),
+        bank_account_id: workspace.banks.find((bank) => bank.active)?.id ?? '', paid_on: fechaLocal(), amount_bs: '',
+        rate: storedRate ? Number(storedRate.rate_micros) / 1000000 : '', rate_date: fechaLocal(),
+        rate_source: storedRate?.source ?? '', rate_reference_date: storedRate?.reference_date ?? fechaLocal(),
         reference: '', idempotency_key: crypto.randomUUID(),
     };
 }
 
-function openPayment(propertyId = '') {
-    openDialog('payment', 'Registrar transferencia recibida', '/api/payments', {
-        ...paymentDefaults(), splits: [{ property_id: propertyId, amount_usd: '' }],
+function abrirPago(propertyId = '') {
+    abrirDialogo('payment', 'Registrar transferencia recibida', '/api/payments', {
+        ...valoresInicialesPago(), splits: [{ property_id: propertyId, amount_usd: '' }],
     }, { wide: true });
 }
 
-function openExpense() {
-    openDialog('expense', 'Registrar pago de un gasto', '/api/expenses', {
-        ...paymentDefaults(), description: '', fund: 'operating', period_item_id: '',
+function abrirGasto() {
+    abrirDialogo('expense', 'Registrar pago de un gasto', '/api/expenses', {
+        ...valoresInicialesPago(), description: '', fund: 'operating', period_item_id: '',
     }, { wide: true });
 }
 
-function openVoid(kind, record) {
-    openDialog('void', 'Anular operación', `/api/${kind}/${record.id}/void`, { reason: '' }, { submitLabel: 'Confirmar anulación' });
+function abrirAnulacion(kind, record) {
+    abrirDialogo('void', 'Anular operación', `/api/${kind}/${record.id}/void`, { reason: '' }, { submitLabel: 'Confirmar anulación' });
 }
 
-function openCommunication(period = null) {
-    openDialog('communication', 'Preparar correo', '/api/communications', {
-        subject: period ? `Aviso de cobro · ${displayMonth(period.month)}` : '',
-        body: period ? `Estimado vecino:\n\nAdjuntamos el aviso de cobro correspondiente a ${displayMonth(period.month)}. El pago se realiza en bolívares a la tasa BCV del día de la transferencia.\n\nAdministración del Sector C` : '',
+function abrirComunicacion(period = null) {
+    abrirDialogo('communication', 'Preparar correo', '/api/communications', {
+        subject: period ? `Aviso de cobro · ${mostrarMes(period.month)}` : '',
+        body: period ? `Estimado vecino:\n\nAdjuntamos el aviso de cobro correspondiente a ${mostrarMes(period.month)}. El pago se realiza en bolívares a la tasa BCV del día de la transferencia.` : '',
         property_ids: [], kind: period ? 'notice' : 'announcement', period_id: period?.id ?? '',
     }, { wide: true, submitLabel: 'Preparar envío' });
 }
 
-function openUser(account = null) {
-    openDialog('user', account ? 'Editar usuario' : 'Agregar usuario', `/api/users${account ? `/${account.id}` : ''}`, {
+function abrirUsuario(account = null) {
+    abrirDialogo('user', account ? 'Editar usuario' : 'Agregar usuario', `/api/users${account ? `/${account.id}` : ''}`, {
         name: account?.name ?? '', email: account?.email ?? '', role: account?.role ?? 'assistant', active: account?.active ?? true,
-        manages_administrators: account?.manages_administrators ?? false,
-        permissions: [...(account?.permissions ?? [])], property_ids: [...(account?.property_ids ?? [])],
+        permissions: (account?.permissions ?? []).filter((permission) => availablePermissions.value.includes(permission)), property_ids: [...(account?.property_ids ?? [])],
     }, { method: account ? 'PUT' : 'POST', wide: true, pending: account?.activation_pending, submitLabel: account ? 'Guardar' : 'Crear invitación' });
 }
 
-async function loadWorkspace() {
+async function cargarPanel() {
     if (user.value?.role === 'resident') return;
     const data = await api('/api/workspace');
-    Object.assign(workspace, data);
+    const { settings, flash, ...workspaceData } = data;
+    Object.assign(workspace, workspaceData);
+    aplicarConfiguracion(settings);
     if (data.user) user.value = data.user;
-    if (!selectedPeriodId.value && workspace.periods.length) selectedPeriodId.value = workspace.periods[0].id;
+    if (flash?.message) {
+        if (flash.type === 'error') error.value = flash.message;
+        else notice.value = flash.message;
+    }
+    if (!idPeriodoSeleccionado.value && workspace.periods.length) idPeriodoSeleccionado.value = workspace.periods[0].id;
 }
 
-async function loadUsers() {
+async function cargarUsuarios() {
     loadingUsers.value = true;
     try {
         const data = await api('/api/users');
@@ -430,14 +608,14 @@ function fieldError(name) {
     return Array.isArray(messages) ? messages[0] : (messages ?? '');
 }
 
-function closeMobileMenu() {
+function cerrarMenuMovil() {
     mobileMenu.value = false;
     mobileMenuButtonRef.value?.focus();
 }
 
 function onGlobalKeydown(event) {
     if (event.key === 'Escape' && mobileMenu.value) {
-        closeMobileMenu();
+        cerrarMenuMovil();
     }
 }
 
@@ -466,8 +644,8 @@ async function refresh() {
     refreshing.value = true;
     error.value = '';
     try {
-        await loadWorkspace();
-        if (page.value === 'users') await loadUsers();
+        await cargarPanel();
+        if (page.value === 'users') await cargarUsuarios();
     } catch (failure) {
         error.value = failure.message;
         if (failure.status === 401) user.value = null;
@@ -479,24 +657,24 @@ async function refresh() {
 async function navigate(id) {
     page.value = id;
     search.value = '';
-    propertyFilter.value = 'all';
+    filtroInmueble.value = 'all';
     mobileMenu.value = false;
     error.value = '';
-    if (id === 'documents' && !can('finance.view')) documentsTab.value = 'reports';
+    if (id === 'documents' && !can('finance.view')) pestanaDocumentos.value = 'reports';
     if (id === 'users') {
-        try { await loadUsers(); } catch (failure) { error.value = failure.message; }
+        try { await cargarUsuarios(); } catch (failure) { error.value = failure.message; }
     }
 }
 
-async function signIn() {
+async function iniciarSesion() {
     busy.value = true;
     error.value = '';
     try {
         const data = await api('/api/login', { method: 'POST', body: login });
         user.value = data.user;
         login.password = '';
-        showLoginPassword.value = false;
-        await loadWorkspace();
+        mostrarClaveAcceso.value = false;
+        await cargarPanel();
     } catch (failure) {
         error.value = failure.message;
     } finally {
@@ -504,9 +682,10 @@ async function signIn() {
     }
 }
 
-async function signOut() {
+async function cerrarSesion() {
     try {
         await api('/api/logout', { method: 'POST' });
+        aplicarConfiguracion({ condominium_name: condominiumName.value });
         user.value = null;
         page.value = 'home';
         error.value = '';
@@ -516,7 +695,7 @@ async function signOut() {
     }
 }
 
-async function saveDialog() {
+async function guardarDialogo() {
     busy.value = true;
     dialogError.value = '';
     fieldErrors.value = {};
@@ -536,12 +715,16 @@ async function saveDialog() {
     }
     try {
         const result = await api(dialog.value.path, { method: dialog.value.method, body: payload });
-        if (dialog.value.kind === 'period') selectedPeriodId.value = result.id;
+        if (dialog.value.kind === 'settings') {
+            aplicarConfiguracion(result);
+            settingsChannel?.postMessage('updated');
+        }
+        if (dialog.value.kind === 'period') idPeriodoSeleccionado.value = result.id;
         notice.value = result.message ?? 'La información se guardó correctamente.';
         dialog.value = null;
-        if (result.invitation_url) openDialog('invitation', 'Invitación del residente', '', { url: result.invitation_url }, { readonly: true });
-        await loadWorkspace();
-        if (page.value === 'users') await loadUsers();
+        if (result.invitation_url) abrirDialogo('invitation', 'Invitación del residente', '', { url: result.invitation_url }, { readonly: true });
+        await cargarPanel();
+        if (page.value === 'users') await cargarUsuarios();
     } catch (failure) {
         if (dialog.value) {
             dialogError.value = failure.message;
@@ -554,11 +737,11 @@ async function saveDialog() {
     }
 }
 
-function requestConfirm(options) {
+function pedirConfirmacion(options) {
     confirmAction.value = { method: 'POST', confirmLabel: 'Confirmar', tone: 'primary', details: [], ...options };
 }
 
-async function executeConfirm() {
+async function ejecutarConfirmacion() {
     if (!confirmAction.value || confirming.value) return;
     confirming.value = true;
     error.value = '';
@@ -566,7 +749,7 @@ async function executeConfirm() {
         const result = await api(confirmAction.value.path, { method: confirmAction.value.method });
         notice.value = result.message ?? 'Operación completada.';
         confirmAction.value = null;
-        await loadWorkspace();
+        await cargarPanel();
     } catch (failure) {
         error.value = failure.message;
         confirmAction.value = null;
@@ -575,13 +758,13 @@ async function executeConfirm() {
     }
 }
 
-async function runAction(path, method = 'POST') {
+async function ejecutarAccion(path, method = 'POST') {
     busy.value = true;
     error.value = '';
     try {
         const result = await api(path, { method });
         notice.value = result.message ?? 'Operación completada.';
-        await loadWorkspace();
+        await cargarPanel();
     } catch (failure) {
         error.value = failure.message;
     } finally {
@@ -589,7 +772,7 @@ async function runAction(path, method = 'POST') {
     }
 }
 
-async function fetchRate() {
+async function consultarTasa() {
     dialogError.value = '';
     loadingRate.value = true;
     const requestedDate = form.paid_on;
@@ -611,11 +794,11 @@ async function fetchRate() {
     }
 }
 
-async function viewStatement(property) {
+async function verEstadoCuenta(property) {
     error.value = '';
     try {
         statement.value = await api(`/api/properties/${property.id}/statement`);
-        openDialog('statement', `Estado de cuenta · ${property.code}`, '', { property_id: property.id }, { readonly: true, wide: true });
+        abrirDialogo('statement', `Estado de cuenta · ${property.code}`, '', { property_id: property.id }, { readonly: true, wide: true });
     } catch (failure) {
         error.value = failure.message;
     }
@@ -623,7 +806,7 @@ async function viewStatement(property) {
 
 watch(() => [form.amount_bs, form.rate], () => {
     if (dialog.value?.kind === 'payment' && form.splits?.length === 1) {
-        form.splits[0].amount_usd = decimalAmount(rateEquivalentCents.value);
+        form.splits[0].amount_usd = importeDecimal(rateEquivalentCents.value);
     }
 });
 
@@ -636,16 +819,22 @@ watch(() => [form.paid_on, dialog.value], ([date, currentDialog]) => {
     form.rate = storedRate ? Number(storedRate.rate_micros) / 1000000 : '';
     form.rate_source = storedRate?.source ?? '';
     form.rate_reference_date = storedRate?.reference_date ?? date;
-    if (!storedRate && date <= localDate()) fetchRate();
+    if (!storedRate && date <= fechaLocal()) consultarTasa();
 });
 
 onMounted(async () => {
     window.addEventListener('keydown', onGlobalKeydown);
+    window.addEventListener('focus', actualizarConfiguracion);
+    document.addEventListener('visibilitychange', actualizarConfiguracion);
+    if ('BroadcastChannel' in window) {
+        settingsChannel = new BroadcastChannel('condominium-settings');
+        settingsChannel.onmessage = actualizarConfiguracion;
+    }
     if (accessPage) return;
     try {
         const data = await api('/api/me');
         user.value = data.user;
-        await loadWorkspace();
+        await cargarPanel();
     } catch (failure) {
         if (failure.status !== 401) error.value = failure.message;
     } finally {
@@ -655,12 +844,15 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', onGlobalKeydown);
+    window.removeEventListener('focus', actualizarConfiguracion);
+    document.removeEventListener('visibilitychange', actualizarConfiguracion);
+    settingsChannel?.close();
     document.body.style.overflow = '';
 });
 </script>
 
 <template>
-    <AccesoCuenta v-if="accessPage" />
+    <AccesoCuenta v-if="accessPage" :condominium-name="condominiumName" />
     <div v-else-if="loading" class="initial-loading" role="status" aria-live="polite">
         <MarcaCondominio compact />
         <span class="initial-loading-row">
@@ -670,11 +862,8 @@ onBeforeUnmount(() => {
     </div>
     <main v-else-if="!user" class="login-screen">
         <section class="login-intro">
-            <MarcaCondominio href="/" size="lg" />
+            <MarcaCondominio href="/" size="lg" :label="condominiumName" />
             <div class="login-message">
-                <span class="eyebrow">
-                    SECTOR C
-                </span>
                 <h1>
                     Una comunidad.
                     <br>
@@ -686,11 +875,11 @@ onBeforeUnmount(() => {
                 <IlustracionTerrazas />
             </div>
             <p class="login-footer">
-                Gestión del condominio · Terrazas del Atlántico
+                Gestión del condominio
             </p>
         </section>
         <section class="login-form-panel">
-            <form class="login-form" :aria-busy="busy || undefined" @submit.prevent="signIn">
+            <form class="login-form" :aria-busy="busy || undefined" @submit.prevent="iniciarSesion">
                 <h2>
                     Bienvenido de nuevo
                 </h2>
@@ -716,7 +905,7 @@ onBeforeUnmount(() => {
                     <div class="password-field">
                         <input
                             v-model="login.password"
-                            :type="showLoginPassword ? 'text' : 'password'"
+                            :type="mostrarClaveAcceso ? 'text' : 'password'"
                             autocomplete="current-password"
                             required
                             placeholder="Ingresa tu contraseña"
@@ -724,11 +913,11 @@ onBeforeUnmount(() => {
                         <button
                             type="button"
                             class="icon-button password-toggle"
-                            :aria-label="showLoginPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'"
-                            :aria-pressed="String(showLoginPassword)"
-                            @click="showLoginPassword = !showLoginPassword"
+                            :aria-label="mostrarClaveAcceso ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+                            :aria-pressed="String(mostrarClaveAcceso)"
+                            @click="mostrarClaveAcceso = !mostrarClaveAcceso"
                         >
-                            <EyeOff v-if="showLoginPassword" :size="17" aria-hidden="true" />
+                            <EyeOff v-if="mostrarClaveAcceso" :size="17" aria-hidden="true" />
                             <Eye v-else :size="17" aria-hidden="true" />
                         </button>
                     </div>
@@ -749,19 +938,20 @@ onBeforeUnmount(() => {
             </form>
         </section>
     </main>
-    <PortalResidente v-else-if="user.role === 'resident'" :user="user" :session-error="error" @logout="signOut" />
+    <PortalResidente v-else-if="user.role === 'resident'" :user="user" :condominium-name="condominiumName"
+        :bank-instructions="workspace.settings.bank_instructions" :session-error="error" @settings="aplicarConfiguracion" @logout="cerrarSesion" />
     <div v-else class="app-shell">
         <a href="#workspace-main" class="skip-link">Ir al contenido principal</a>
-        <button v-if="mobileMenu" type="button" class="menu-overlay" aria-label="Cerrar menú" @click="closeMobileMenu">
+        <button v-if="mobileMenu" type="button" class="menu-overlay" aria-label="Cerrar menú" @click="cerrarMenuMovil">
         </button>
         <aside id="app-sidebar" class="sidebar" :class="{ 'is-open': mobileMenu }">
             <div class="sidebar-header">
-                <MarcaCondominio href="#" @click.prevent="navigate('home')" />
+                <MarcaCondominio href="#" :label="condominiumName" @click.prevent="navigate('home')" />
                 <button
                     type="button"
                     class="icon-button sidebar-close-button"
                     aria-label="Cerrar menú"
-                    @click="closeMobileMenu"
+                    @click="cerrarMenuMovil"
                 >
                     <X :size="20" aria-hidden="true" />
                 </button>
@@ -769,7 +959,7 @@ onBeforeUnmount(() => {
             <div class="sidebar-context">
                 <span class="context-dot" aria-hidden="true">
                 </span>
-                Administración · Sector C
+                Administración
             </div>
             <nav aria-label="Navegación principal">
                 <button
@@ -811,8 +1001,9 @@ onBeforeUnmount(() => {
                         <small>
                             {{ roleLabels[user.role] }}
                         </small>
+                        <a href="/acceso/clave">Cambiar contraseña</a>
                     </div>
-                    <button type="button" class="logout-button" aria-label="Cerrar sesión" @click="signOut">
+                    <button type="button" class="logout-button" aria-label="Cerrar sesión" @click="cerrarSesion">
                         <LogOut :size="18" aria-hidden="true" />
                     </button>
                 </div>
@@ -832,8 +1023,8 @@ onBeforeUnmount(() => {
                     >
                         <Menu :size="22" aria-hidden="true" />
                     </button>
-                    <span>
-                        Sector C
+                    <span class="topbar-condominium" :title="condominiumName">
+                        {{ condominiumName }}
                     </span>
                     <span class="breadcrumb-divider" aria-hidden="true">
                         /
@@ -849,7 +1040,7 @@ onBeforeUnmount(() => {
                         type="button"
                         class="icon-button"
                         aria-label="Configuración del condominio"
-                        @click="openSettings"
+                        @click="abrirConfiguracion"
                     >
                         <Settings :size="18" aria-hidden="true" />
                     </button>
@@ -896,17 +1087,17 @@ onBeforeUnmount(() => {
                                 Una mirada a las cuentas y la actividad de la comunidad.
                             </p>
                         </div>
-                        <button v-if="can('payments.manage')" type="button" class="button primary" @click="openPayment()">
+                        <button v-if="can('payments.manage')" type="button" class="button primary" @click="abrirPago()">
                             <Plus :size="18" aria-hidden="true" />
                             Registrar pago
                         </button>
                     </div>
-                    <div v-if="can('payments.view') && pendingSubmissionsCount > 0" class="action-banner" role="status">
+                    <div v-if="can('payments.view') && cantidadReportesPendientes > 0" class="action-banner" role="status">
                         <div class="action-banner-body">
                             <Clock :size="20" aria-hidden="true" />
                             <div>
                                 <strong>
-                                    {{ pendingSubmissionsCount === 1 ? '1 transferencia por verificar' : `${pendingSubmissionsCount} transferencias por verificar` }}
+                                    {{ cantidadReportesPendientes === 1 ? '1 transferencia por verificar' : `${cantidadReportesPendientes} transferencias por verificar` }}
                                 </strong>
                                 <span>Revisa los comprobantes reportados por los residentes para acreditar los abonos.</span>
                             </div>
@@ -925,7 +1116,7 @@ onBeforeUnmount(() => {
                                 <Wallet :size="19" aria-hidden="true" />
                             </div>
                             <strong>
-                                {{ formatMoney(workspace.dashboard.bank_bs_cents, 'VES') }}
+                                {{ formatearImporte(workspace.dashboard.bank_bs_cents, 'VES') }}
                             </strong>
                             <p>
                                 Saldo registrado en las cuentas
@@ -939,7 +1130,7 @@ onBeforeUnmount(() => {
                                 <ArrowDownLeft :size="19" aria-hidden="true" />
                             </div>
                             <strong>
-                                {{ formatMoney(workspace.dashboard.receivable_usd_cents) }}
+                                {{ formatearImporte(workspace.dashboard.receivable_usd_cents) }}
                             </strong>
                             <p>
                                 Deuda pendiente de los inmuebles
@@ -953,7 +1144,7 @@ onBeforeUnmount(() => {
                                 <ShieldCheck :size="19" aria-hidden="true" />
                             </div>
                             <strong>
-                                {{ formatMoney(workspace.dashboard.reserve_usd_cents) }}
+                                {{ formatearImporte(workspace.dashboard.reserve_usd_cents) }}
                             </strong>
                             <p>
                                 Reserva cobrada disponible
@@ -967,7 +1158,7 @@ onBeforeUnmount(() => {
                                 <Banknote :size="19" aria-hidden="true" />
                             </div>
                             <strong>
-                                {{ formatMoney(workspace.dashboard.credits_usd_cents) }}
+                                {{ formatearImporte(workspace.dashboard.credits_usd_cents) }}
                             </strong>
                             <p>
                                 Anticipos de los propietarios
@@ -981,7 +1172,7 @@ onBeforeUnmount(() => {
                                     Movimiento del mes
                                 </h2>
                                 <span class="muted small">
-                                    {{ displayMonth(localDate()) }}
+                                    {{ mostrarMes(fechaLocal()) }}
                                 </span>
                             </div>
                             <div class="cash-flow">
@@ -991,7 +1182,7 @@ onBeforeUnmount(() => {
                                         </span>
                                         Cobrado
                                         <strong>
-                                            {{ formatMoney(workspace.dashboard.collected_month_bs_cents, 'VES') }}
+                                            {{ formatearImporte(workspace.dashboard.collected_month_bs_cents, 'VES') }}
                                         </strong>
                                     </div>
                                     <div
@@ -1015,7 +1206,7 @@ onBeforeUnmount(() => {
                                         </span>
                                         Pagado
                                         <strong>
-                                            {{ formatMoney(workspace.dashboard.spent_month_bs_cents, 'VES') }}
+                                            {{ formatearImporte(workspace.dashboard.spent_month_bs_cents, 'VES') }}
                                         </strong>
                                     </div>
                                     <div
@@ -1071,23 +1262,23 @@ onBeforeUnmount(() => {
                                     </span>
                                 </div>
                             </div>
-                            <div v-if="can('finance.view') && solvencyStats.active > 0" class="solvency-meter">
+                            <div v-if="can('finance.view') && estadisticasSolvencia.active > 0" class="solvency-meter">
                                 <div class="solvency-bar-header">
                                     <span>Tasa de solvencia del sector</span>
-                                    <strong>{{ solvencyStats.rate }} % al día</strong>
+                                    <strong>{{ estadisticasSolvencia.rate }} % al día</strong>
                                 </div>
                                 <div
                                     class="bar-track"
                                     role="progressbar"
                                     aria-label="Inmuebles solventes"
-                                    :aria-valuenow="solvencyStats.rate"
+                                    :aria-valuenow="estadisticasSolvencia.rate"
                                     aria-valuemin="0"
                                     aria-valuemax="100"
                                 >
-                                    <div class="bar incoming" :style="{ width: `${solvencyStats.rate}%` }"></div>
+                                    <div class="bar incoming" :style="{ width: `${estadisticasSolvencia.rate}%` }"></div>
                                 </div>
                                 <p class="solvency-subtext">
-                                    {{ solvencyStats.solvent }} al día · {{ solvencyStats.withDebt }} con saldo pendiente
+                                    {{ estadisticasSolvencia.solvent }} al día · {{ estadisticasSolvencia.withDebt }} con saldo pendiente
                                 </p>
                             </div>
                             <button
@@ -1111,7 +1302,7 @@ onBeforeUnmount(() => {
                                 <ArrowRight :size="16" aria-hidden="true" />
                             </button>
                         </div>
-                        <div v-if="recentMovements.length" class="table-scroll">
+                        <div v-if="movimientosRecientes.length" class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -1134,7 +1325,7 @@ onBeforeUnmount(() => {
                                 </thead>
                                 <tbody>
                                     <tr
-                                        v-for="movement in recentMovements"
+                                        v-for="movement in movimientosRecientes"
                                         :key="`${movement.type}-${movement.id}`"
                                     >
                                         <td>
@@ -1147,10 +1338,10 @@ onBeforeUnmount(() => {
                                             </div>
                                         </td>
                                         <td>
-                                            {{ displayDate(movement.paid_on) }}
+                                            {{ mostrarFecha(movement.paid_on) }}
                                         </td>
                                         <td>
-                                            {{ bankName(movement.bank_account_id) }}
+                                            {{ nombreBanco(movement.bank_account_id) }}
                                         </td>
                                         <td>
                                             <span
@@ -1165,7 +1356,7 @@ onBeforeUnmount(() => {
                                             :class="movement.direction === 'out' ? 'amount-due' : 'amount-credit'"
                                         >
                                             {{ movement.direction === 'out' ? '−' : '+' }}
-                                            {{ formatMoney(movement.amount_bs_cents, 'VES') }}
+                                            {{ formatearImporte(movement.amount_bs_cents, 'VES') }}
                                         </td>
                                     </tr>
                                 </tbody>
@@ -1186,7 +1377,7 @@ onBeforeUnmount(() => {
                     <div class="page-heading">
                         <div>
                             <p class="eyebrow">
-                                SECTOR C
+                                {{ condominiumName }}
                             </p>
                             <h1>
                                 Comunidad
@@ -1197,23 +1388,23 @@ onBeforeUnmount(() => {
                         </div>
                         <div v-if="can('community.manage')" class="button-row">
                             <button
-                                v-if="communityTab === 'properties'"
+                                v-if="pestanaComunidad === 'properties'"
                                 type="button"
                                 class="button primary"
-                                @click="openProperty()"
+                                @click="abrirInmueble()"
                             >
                                 <Plus :size="18" aria-hidden="true" />
                                 Agregar inmueble
                             </button>
-                            <button v-if="communityTab === 'people'" type="button" class="button primary" @click="openPerson()">
+                            <button v-if="pestanaComunidad === 'people'" type="button" class="button primary" @click="abrirPersona()">
                                 <Plus :size="18" aria-hidden="true" />
                                 Agregar persona
                             </button>
                             <button
-                                v-if="communityTab === 'census'"
+                                v-if="pestanaComunidad === 'census'"
                                 type="button"
                                 class="button primary"
-                                @click="openOccupancy()"
+                                @click="abrirOcupacion()"
                             >
                                 <Plus :size="18" aria-hidden="true" />
                                 Vincular persona
@@ -1225,9 +1416,9 @@ onBeforeUnmount(() => {
                             <button
                                 type="button"
                                 role="tab"
-                                :aria-selected="String(communityTab === 'properties')"
-                                :class="{ active: communityTab === 'properties' }"
-                                @click="communityTab = 'properties'"
+                                :aria-selected="String(pestanaComunidad === 'properties')"
+                                :class="{ active: pestanaComunidad === 'properties' }"
+                                @click="pestanaComunidad = 'properties'"
                                 @keydown="handleTabKeydown"
                             >
                                 Inmuebles
@@ -1238,9 +1429,9 @@ onBeforeUnmount(() => {
                             <button
                                 type="button"
                                 role="tab"
-                                :aria-selected="String(communityTab === 'people')"
-                                :class="{ active: communityTab === 'people' }"
-                                @click="communityTab = 'people'"
+                                :aria-selected="String(pestanaComunidad === 'people')"
+                                :class="{ active: pestanaComunidad === 'people' }"
+                                @click="pestanaComunidad = 'people'"
                                 @keydown="handleTabKeydown"
                             >
                                 Personas
@@ -1248,20 +1439,20 @@ onBeforeUnmount(() => {
                             <button
                                 type="button"
                                 role="tab"
-                                :aria-selected="String(communityTab === 'census')"
-                                :class="{ active: communityTab === 'census' }"
-                                @click="communityTab = 'census'"
+                                :aria-selected="String(pestanaComunidad === 'census')"
+                                :class="{ active: pestanaComunidad === 'census' }"
+                                @click="pestanaComunidad = 'census'"
                                 @keydown="handleTabKeydown"
                             >
                                 Censo e historial
                             </button>
                         </div>
-                        <div v-if="communityTab !== 'census'" class="search-input">
+                        <div v-if="pestanaComunidad !== 'census'" class="search-input">
                             <Search :size="17" aria-hidden="true" />
                             <input
                                 v-model="search"
                                 type="search"
-                                :placeholder="communityTab === 'properties' ? 'Buscar TH o persona' : 'Buscar nombre o identificación'"
+                                :placeholder="pestanaComunidad === 'properties' ? 'Buscar TH o persona' : 'Buscar nombre o identificación'"
                                 aria-label="Buscar en la comunidad"
                             />
                             <button
@@ -1276,34 +1467,34 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                     <section class="panel">
-                        <div v-if="communityTab === 'properties'" class="filter-toolbar">
+                        <div v-if="pestanaComunidad === 'properties'" class="filter-toolbar">
                             <div class="filter-chips" role="group" aria-label="Filtrar inmuebles">
-                                <button type="button" class="filter-chip" :class="{ active: propertyFilter === 'all' }" @click="propertyFilter = 'all'">
-                                    Todos <span class="filter-chip-count">{{ propertyFilterCounts.all }}</span>
+                                <button type="button" class="filter-chip" :class="{ active: filtroInmueble === 'all' }" @click="filtroInmueble = 'all'">
+                                    Todos <span class="filter-chip-count">{{ conteosPorFiltroInmueble.all }}</span>
                                 </button>
-                                <button v-if="can('finance.view')" type="button" class="filter-chip" :class="{ active: propertyFilter === 'debt' }" @click="propertyFilter = 'debt'">
-                                    Con deuda <span class="filter-chip-count">{{ propertyFilterCounts.debt }}</span>
+                                <button v-if="can('finance.view')" type="button" class="filter-chip" :class="{ active: filtroInmueble === 'debt' }" @click="filtroInmueble = 'debt'">
+                                    Con deuda <span class="filter-chip-count">{{ conteosPorFiltroInmueble.debt }}</span>
                                 </button>
-                                <button v-if="can('finance.view')" type="button" class="filter-chip" :class="{ active: propertyFilter === 'solvent' }" @click="propertyFilter = 'solvent'">
-                                    Solventes <span class="filter-chip-count">{{ propertyFilterCounts.solvent }}</span>
+                                <button v-if="can('finance.view')" type="button" class="filter-chip" :class="{ active: filtroInmueble === 'solvent' }" @click="filtroInmueble = 'solvent'">
+                                    Solventes <span class="filter-chip-count">{{ conteosPorFiltroInmueble.solvent }}</span>
                                 </button>
-                                <button type="button" class="filter-chip" :class="{ active: propertyFilter === 'rented' }" @click="propertyFilter = 'rented'">
-                                    Alquilados <span class="filter-chip-count">{{ propertyFilterCounts.rented }}</span>
+                                <button type="button" class="filter-chip" :class="{ active: filtroInmueble === 'rented' }" @click="filtroInmueble = 'rented'">
+                                    Alquilados <span class="filter-chip-count">{{ conteosPorFiltroInmueble.rented }}</span>
                                 </button>
-                                <button v-if="propertyFilterCounts.inactive" type="button" class="filter-chip" :class="{ active: propertyFilter === 'inactive' }" @click="propertyFilter = 'inactive'">
-                                    Inactivos <span class="filter-chip-count">{{ propertyFilterCounts.inactive }}</span>
+                                <button v-if="conteosPorFiltroInmueble.inactive" type="button" class="filter-chip" :class="{ active: filtroInmueble === 'inactive' }" @click="filtroInmueble = 'inactive'">
+                                    Inactivos <span class="filter-chip-count">{{ conteosPorFiltroInmueble.inactive }}</span>
                                 </button>
                             </div>
                             <div class="filter-controls">
-                                <span class="filter-meta">Mostrando {{ filteredProperties.length }} de {{ workspace.properties.length }}</span>
-                                <select v-if="can('finance.view')" v-model="propertySort" class="sort-select" aria-label="Ordenar inmuebles">
+                                <span class="filter-meta">Mostrando {{ inmueblesFiltrados.length }} de {{ workspace.properties.length }}</span>
+                                <select v-if="can('finance.view')" v-model="ordenInmuebles" class="sort-select" aria-label="Ordenar inmuebles">
                                     <option value="code">Orden: Código TH</option>
                                     <option value="debt_desc">Orden: Mayor deuda</option>
                                     <option value="credit_desc">Orden: Mayor saldo a favor</option>
                                 </select>
                             </div>
                         </div>
-                        <div v-if="communityTab === 'properties'" class="table-scroll">
+                        <div v-if="pestanaComunidad === 'properties'" class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -1330,14 +1521,14 @@ onBeforeUnmount(() => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="property in filteredProperties" :key="property.id">
+                                    <tr v-for="property in inmueblesFiltrados" :key="property.id">
                                         <td>
                                             <strong class="property-code">
                                                 {{ property.code }}
                                             </strong>
                                         </td>
                                         <td>
-                                            {{ occupantsFor(property.id, 'owner') }}
+                                            {{ ocupantesDe(property.id, 'owner') }}
                                         </td>
                                         <td>
                                             {{ occupancyLabels[property.occupancy_status] ?? property.occupancy_status }}
@@ -1349,14 +1540,14 @@ onBeforeUnmount(() => {
                                         </td>
                                         <td v-if="can('finance.view')" class="numeric">
                                             <span
-                                                :class="balanceFor(property) > 0 ? 'amount-due' : balanceFor(property) < 0 ? 'amount-credit' : 'amount-settled'"
+                                                :class="saldoDe(property) > 0 ? 'amount-due' : saldoDe(property) < 0 ? 'amount-credit' : 'amount-settled'"
                                             >
-                                                {{ formatMoney(Math.abs(balanceFor(property))) }}
+                                                {{ formatearImporte(Math.abs(saldoDe(property))) }}
                                             </span>
-                                            <small v-if="balanceFor(property) < 0" class="cell-subtext">
+                                            <small v-if="saldoDe(property) < 0" class="cell-subtext">
                                                 A favor
                                             </small>
-                                            <small v-else-if="balanceFor(property) === 0" class="cell-subtext">
+                                            <small v-else-if="saldoDe(property) === 0" class="cell-subtext">
                                                 Al día
                                             </small>
                                         </td>
@@ -1366,7 +1557,7 @@ onBeforeUnmount(() => {
                                                     v-if="can('finance.view')"
                                                     type="button"
                                                     class="text-button"
-                                                    @click="viewStatement(property)"
+                                                    @click="verEstadoCuenta(property)"
                                                 >
                                                     Ver cuenta
                                                 </button>
@@ -1375,7 +1566,7 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     :aria-label="`Editar ${property.code}`"
-                                                    @click="openProperty(property)"
+                                                    @click="abrirInmueble(property)"
                                                 >
                                                     <Pencil :size="16" aria-hidden="true" />
                                                 </button>
@@ -1385,14 +1576,14 @@ onBeforeUnmount(() => {
                                                     class="icon-button"
                                                     :aria-label="`Saldo inicial de ${property.code}`"
                                                     title="Saldo inicial"
-                                                    @click="openOpening(property)"
+                                                    @click="abrirSaldoInicial(property)"
                                                 >
                                                     <Banknote :size="17" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         </td>
                                     </tr>
-                                    <tr v-if="!filteredProperties.length">
+                                    <tr v-if="!inmueblesFiltrados.length">
                                         <td :colspan="can('finance.view') ? 6 : 5" class="empty-cell">
                                             <div class="empty-inline">
                                                 <span v-if="workspace.properties.length">
@@ -1402,10 +1593,10 @@ onBeforeUnmount(() => {
                                                     Todavía no hay inmuebles registrados en este sector.
                                                 </span>
                                                 <button
-                                                    v-if="workspace.properties.length && (search || propertyFilter !== 'all')"
+                                                    v-if="workspace.properties.length && (search || filtroInmueble !== 'all')"
                                                     type="button"
                                                     class="button secondary small-button"
-                                                    @click="search = ''; propertyFilter = 'all'"
+                                                    @click="search = ''; filtroInmueble = 'all'"
                                                 >
                                                     Limpiar filtros
                                                 </button>
@@ -1413,7 +1604,7 @@ onBeforeUnmount(() => {
                                                     v-else-if="!workspace.properties.length && can('community.manage')"
                                                     type="button"
                                                     class="button primary small-button"
-                                                    @click="openProperty()"
+                                                    @click="abrirInmueble()"
                                                 >
                                                     Agregar inmueble
                                                 </button>
@@ -1423,7 +1614,7 @@ onBeforeUnmount(() => {
                                 </tbody>
                             </table>
                         </div>
-                        <div v-if="communityTab === 'people'" class="table-scroll">
+                        <div v-if="pestanaComunidad === 'people'" class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -1447,7 +1638,7 @@ onBeforeUnmount(() => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="person in filteredPeople" :key="person.id">
+                                    <tr v-for="person in personasFiltradas" :key="person.id">
                                         <td>
                                             <strong>
                                                 {{ person.name }}
@@ -1469,14 +1660,14 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     :aria-label="`Editar ${person.name}`"
-                                                    @click="openPerson(person)"
+                                                    @click="abrirPersona(person)"
                                                 >
                                                     <Pencil :size="16" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         </td>
                                     </tr>
-                                    <tr v-if="!filteredPeople.length">
+                                    <tr v-if="!personasFiltradas.length">
                                         <td colspan="5" class="empty-cell">
                                             <div class="empty-inline">
                                                 <span v-if="workspace.people.length">
@@ -1497,7 +1688,7 @@ onBeforeUnmount(() => {
                                                     v-else-if="!workspace.people.length && can('community.manage')"
                                                     type="button"
                                                     class="button primary small-button"
-                                                    @click="openPerson()"
+                                                    @click="abrirPersona()"
                                                 >
                                                     Agregar persona
                                                 </button>
@@ -1507,7 +1698,7 @@ onBeforeUnmount(() => {
                                 </tbody>
                             </table>
                         </div>
-                        <div v-if="communityTab === 'census'" class="table-scroll">
+                        <div v-if="pestanaComunidad === 'census'" class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -1537,24 +1728,24 @@ onBeforeUnmount(() => {
                                     <tr v-for="occupancy in workspace.occupancies" :key="occupancy.id">
                                         <td>
                                             <strong>
-                                                {{ personName(occupancy.person_id) }}
+                                                {{ nombrePersona(occupancy.person_id) }}
                                             </strong>
                                         </td>
                                         <td>
-                                            {{ propertyCode(occupancy.property_id) }}
+                                            {{ codigoInmueble(occupancy.property_id) }}
                                         </td>
                                         <td>
-                                            {{ relationshipLabels[occupancy.relationship] }}
+                                            {{ relationshipLabels[occupancy.relationship] }}{{ occupancy.payment_responsible ? ' · A cargo del pago' : '' }}
                                         </td>
                                         <td>
-                                            {{ displayDate(occupancy.starts_on) }}
+                                            {{ mostrarFecha(occupancy.starts_on) }}
                                         </td>
                                         <td>
                                             <span v-if="!occupancy.ends_on" class="badge green">
                                                 Actual
                                             </span>
                                             <span v-else>
-                                                {{ displayDate(occupancy.ends_on) }}
+                                                {{ mostrarFecha(occupancy.ends_on) }}
                                             </span>
                                         </td>
                                         <td>
@@ -1564,7 +1755,7 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     aria-label="Editar relación"
-                                                    @click="openOccupancy(occupancy)"
+                                                    @click="abrirOcupacion(occupancy)"
                                                 >
                                                     <Pencil :size="16" aria-hidden="true" />
                                                 </button>
@@ -1594,7 +1785,7 @@ onBeforeUnmount(() => {
                                 Prepara los conceptos del mes y revisa el reparto antes de emitir.
                             </p>
                         </div>
-                        <button v-if="can('finance.manage')" type="button" class="button primary" @click="openPeriod()">
+                        <button v-if="can('finance.manage')" type="button" class="button primary" @click="abrirPeriodo()">
                             <Plus :size="18" aria-hidden="true" />
                             Nuevo período
                         </button>
@@ -1602,23 +1793,23 @@ onBeforeUnmount(() => {
                     <div v-if="workspace.periods.length" class="period-selector">
                         <label>
                             Período
-                            <select v-model="selectedPeriodId">
+                            <select v-model="idPeriodoSeleccionado">
                                 <option v-for="period in workspace.periods" :key="period.id" :value="period.id">
-                                    {{ displayMonth(period.month) }}
+                                    {{ mostrarMes(period.month) }}
                                     ·
                                     {{ period.status === 'draft' ? 'Borrador' : 'Emitido' }}
                                 </option>
                             </select>
                         </label>
                         <span
-                            v-if="selectedPeriod"
+                            v-if="periodoSeleccionado"
                             class="badge"
-                            :class="selectedPeriod.status === 'draft' ? 'yellow' : 'green'"
+                            :class="periodoSeleccionado.status === 'draft' ? 'yellow' : 'green'"
                         >
-                            {{ selectedPeriod.status === 'draft' ? 'Borrador editable' : 'Cuotas emitidas' }}
+                            {{ periodoSeleccionado.status === 'draft' ? 'Borrador editable' : 'Cuotas emitidas' }}
                         </span>
                     </div>
-                    <template v-if="selectedPeriod">
+                    <template v-if="periodoSeleccionado">
                         <div class="stats-grid period-stats">
                             <article class="stat-card">
                                 <div class="stat-top">
@@ -1627,19 +1818,19 @@ onBeforeUnmount(() => {
                                     </span>
                                 </div>
                                 <strong>
-                                    {{ formatMoney(periodSummary.net_usd_cents) }}
+                                    {{ formatearImporte(resumenPeriodo.net_usd_cents) }}
                                 </strong>
                             </article>
                             <article class="stat-card">
                                 <div class="stat-top">
                                     <span>
                                         Reserva ·
-                                        {{ selectedPeriod.reserve_basis_points / 100 }}
+                                        {{ periodoSeleccionado.reserve_basis_points / 100 }}
                                         %
                                     </span>
                                 </div>
                                 <strong>
-                                    {{ formatMoney(periodSummary.reserve_usd_cents) }}
+                                    {{ formatearImporte(resumenPeriodo.reserve_usd_cents) }}
                                 </strong>
                             </article>
                             <article class="stat-card accent">
@@ -1649,7 +1840,7 @@ onBeforeUnmount(() => {
                                     </span>
                                 </div>
                                 <strong>
-                                    {{ formatMoney(periodSummary.unit_charge_usd_cents) }}
+                                    {{ formatearImporte(resumenPeriodo.unit_charge_usd_cents) }}
                                 </strong>
                             </article>
                         </div>
@@ -1657,22 +1848,22 @@ onBeforeUnmount(() => {
                             <div class="panel-heading">
                                 <h2>
                                     Conceptos de
-                                    {{ displayMonth(selectedPeriod.month) }}
+                                    {{ mostrarMes(periodoSeleccionado.month) }}
                                 </h2>
                                 <div
-                                    v-if="selectedPeriod.status === 'draft' && can('finance.manage')"
+                                    v-if="periodoSeleccionado.status === 'draft' && can('finance.manage')"
                                     class="button-row"
                                 >
                                     <button
                                         type="button"
                                         class="button secondary small-button"
                                         :disabled="busy"
-                                        @click="runAction(`/api/periods/${selectedPeriod.id}/load-recurring`)"
+                                        @click="ejecutarAccion(`/api/periods/${periodoSeleccionado.id}/load-recurring`)"
                                     >
                                         <RefreshCw :size="15" aria-hidden="true" />
                                         Cargar habituales
                                     </button>
-                                    <button type="button" class="button primary small-button" @click="openItem()">
+                                    <button type="button" class="button primary small-button" @click="abrirPartida()">
                                         <Plus :size="16" aria-hidden="true" />
                                         Agregar concepto
                                     </button>
@@ -1696,7 +1887,7 @@ onBeforeUnmount(() => {
                                                     Por TH USD
                                                 </th>
                                                 <th
-                                                    v-if="selectedPeriod.status === 'draft' && can('finance.manage')"
+                                                    v-if="periodoSeleccionado.status === 'draft' && can('finance.manage')"
                                                 >
                                                     <span class="sr-only">
                                                         Acciones
@@ -1706,14 +1897,14 @@ onBeforeUnmount(() => {
                                         </thead>
                                         <tbody>
                                             <tr
-                                                v-for="item in periodItems.filter(item => item.category === category)"
+                                                v-for="item in partidasPeriodo.filter(item => item.category === category)"
                                                 :key="item.id"
                                             >
                                                 <td>
                                                     {{ item.description }}
                                                     <small v-if="item.service_date" class="cell-subtext">
                                                         Servicio ·
-                                                        {{ displayDate(item.service_date) }}
+                                                        {{ mostrarFecha(item.service_date) }}
                                                     </small>
                                                     <a
                                                         v-if="item.attachment_name && can('finance.manage')"
@@ -1736,20 +1927,20 @@ onBeforeUnmount(() => {
                                                     class="numeric"
                                                     :class="{ 'amount-credit': item.amount_usd_cents < 0 }"
                                                 >
-                                                    {{ formatMoney(item.amount_usd_cents) }}
+                                                    {{ formatearImporte(item.amount_usd_cents) }}
                                                 </td>
                                                 <td class="numeric muted">
-                                                    {{ formatMoney(Number(item.amount_usd_cents) / 90) }}
+                                                    {{ formatearImporte(Number(item.amount_usd_cents) / resumenPeriodo.units_count) }}
                                                 </td>
                                                 <td
-                                                    v-if="selectedPeriod.status === 'draft' && can('finance.manage')"
+                                                    v-if="periodoSeleccionado.status === 'draft' && can('finance.manage')"
                                                 >
                                                     <div class="row-actions">
                                                         <button
                                                             type="button"
                                                             class="icon-button"
                                                             aria-label="Adjuntar comprobante"
-                                                            @click="openAttachment(item)"
+                                                            @click="abrirAdjunto(item)"
                                                         >
                                                             <Paperclip :size="15" aria-hidden="true" />
                                                         </button>
@@ -1757,7 +1948,7 @@ onBeforeUnmount(() => {
                                                             type="button"
                                                             class="icon-button"
                                                             aria-label="Editar concepto"
-                                                            @click="openItem(item)"
+                                                            @click="abrirPartida(item)"
                                                         >
                                                             <Pencil :size="15" aria-hidden="true" />
                                                         </button>
@@ -1766,13 +1957,13 @@ onBeforeUnmount(() => {
                                                             class="icon-button"
                                                             aria-label="Eliminar concepto"
                                                             :disabled="busy || confirming"
-                                                            @click="requestConfirm({
+                                                            @click="pedirConfirmacion({
                                                                 title: 'Retirar concepto del borrador',
                                                                 description: 'Este concepto dejará de incluirse en el cálculo del período actual.',
                                                                 details: [
                                                                     { label: 'Concepto', value: item.description },
                                                                     { label: 'Categoría', value: categories[item.category] },
-                                                                    { label: 'Importe', value: formatMoney(item.amount_usd_cents) },
+                                                                    { label: 'Importe', value: formatearImporte(item.amount_usd_cents) },
                                                                 ],
                                                                 path: `/api/items/${item.id}`,
                                                                 method: 'DELETE',
@@ -1785,9 +1976,9 @@ onBeforeUnmount(() => {
                                                     </div>
                                                 </td>
                                             </tr>
-                                            <tr v-if="!periodItems.some(item => item.category === category)">
+                                            <tr v-if="!partidasPeriodo.some(item => item.category === category)">
                                                 <td
-                                                    :colspan="selectedPeriod.status === 'draft' ? 4 : 3"
+                                                    :colspan="periodoSeleccionado.status === 'draft' ? 4 : 3"
                                                     class="muted empty-category"
                                                 >
                                                     Sin conceptos en esta categoría.
@@ -1803,30 +1994,30 @@ onBeforeUnmount(() => {
                                         Total del período
                                     </span>
                                     <strong>
-                                        {{ formatMoney(periodSummary.total_usd_cents) }}
+                                        {{ formatearImporte(resumenPeriodo.total_usd_cents) }}
                                     </strong>
                                     <small class="muted">
                                         Ajuste de redondeo ·
-                                        {{ formatMoney(periodSummary.rounding_adjustment_usd_cents) }}
+                                        {{ formatearImporte(resumenPeriodo.rounding_adjustment_usd_cents) }}
                                     </small>
                                 </div>
                                 <div class="button-row">
                                     <button
-                                        v-if="selectedPeriod.status === 'draft' && can('finance.manage')"
+                                        v-if="periodoSeleccionado.status === 'draft' && can('finance.manage')"
                                         type="button"
                                         class="button primary"
                                         :aria-busy="busy || confirming || undefined"
                                         :disabled="busy || confirming"
-                                        @click="requestConfirm({
-                                            title: `Publicar anticipo · ${displayMonth(selectedPeriod.month)}`,
-                                            description: 'Se generarán las cuotas individuales para los 90 inmuebles y el período pasará a estado emitido.',
+                                        @click="pedirConfirmacion({
+                                            title: `Publicar anticipo · ${mostrarMes(periodoSeleccionado.month)}`,
+                                            description: `Se generarán las cuotas individuales para los ${resumenPeriodo.units_count} inmuebles y el período pasará a estado emitido.`,
                                             details: [
-                                                { label: 'Base distribuible', value: formatMoney(periodSummary.net_usd_cents) },
-                                                { label: 'Fondo de reserva', value: formatMoney(periodSummary.reserve_usd_cents) },
-                                                { label: 'Total del período', value: formatMoney(periodSummary.total_usd_cents) },
-                                                { label: 'Alícuota por TH', value: formatMoney(periodSummary.unit_charge_usd_cents) },
+                                                { label: 'Base distribuible', value: formatearImporte(resumenPeriodo.net_usd_cents) },
+                                                { label: 'Fondo de reserva', value: formatearImporte(resumenPeriodo.reserve_usd_cents) },
+                                                { label: 'Total del período', value: formatearImporte(resumenPeriodo.total_usd_cents) },
+                                                { label: 'Alícuota por TH', value: formatearImporte(resumenPeriodo.unit_charge_usd_cents) },
                                             ],
-                                            path: `/api/periods/${selectedPeriod.id}/issue`,
+                                            path: `/api/periods/${periodoSeleccionado.id}/issue`,
                                             method: 'POST',
                                             confirmLabel: 'Confirmar emisión',
                                             tone: 'primary',
@@ -1845,10 +2036,10 @@ onBeforeUnmount(() => {
                                         Ver avisos de cobro
                                     </button>
                                     <button
-                                        v-if="selectedPeriod.status === 'issued' && can('communications.manage')"
+                                        v-if="periodoSeleccionado.status === 'issued' && can('communications.manage')"
                                         type="button"
                                         class="button primary"
-                                        @click="openCommunication(selectedPeriod)"
+                                        @click="abrirComunicacion(periodoSeleccionado)"
                                     >
                                         <Mail :size="17" aria-hidden="true" />
                                         Preparar correos del período
@@ -1865,7 +2056,7 @@ onBeforeUnmount(() => {
                         <p>
                             Agrega los gastos y revisa las cuotas antes de emitir los avisos de cobro.
                         </p>
-                        <button v-if="can('finance.manage')" type="button" class="button primary" @click="openPeriod()">
+                        <button v-if="can('finance.manage')" type="button" class="button primary" @click="abrirPeriodo()">
                             Crear período
                         </button>
                     </section>
@@ -1883,7 +2074,7 @@ onBeforeUnmount(() => {
                                 Transferencias en bolívares y su aplicación a las cuentas en dólares.
                             </p>
                         </div>
-                        <button v-if="can('payments.manage')" type="button" class="button primary" @click="openPayment()">
+                        <button v-if="can('payments.manage')" type="button" class="button primary" @click="abrirPago()">
                             <Plus :size="18" aria-hidden="true" />
                             Registrar pago
                         </button>
@@ -1893,32 +2084,32 @@ onBeforeUnmount(() => {
                         <div class="panel-heading">
                             <h2>Pagos acreditados y anulados</h2>
                             <span v-if="workspace.payments.length" class="filter-meta">
-                                {{ filteredPayments.length }} de {{ workspace.payments.length }}
+                                {{ pagosFiltrados.length }} de {{ workspace.payments.length }}
                             </span>
                         </div>
                         <div v-if="workspace.payments.length" class="table-filters">
                             <div class="search-input">
                                 <Search :size="16" aria-hidden="true" />
-                                <input v-model="paymentFilters.search" type="search" placeholder="Buscar referencia…" aria-label="Buscar pago por referencia" />
+                                <input v-model="filtrosPagos.search" type="search" placeholder="Buscar referencia…" aria-label="Buscar pago por referencia" />
                             </div>
-                            <select v-model="paymentFilters.bank" aria-label="Filtrar por cuenta bancaria">
+                            <select v-model="filtrosPagos.bank" aria-label="Filtrar por cuenta bancaria">
                                 <option value="">Todas las cuentas</option>
                                 <option v-for="bank in workspace.banks" :key="bank.id" :value="bank.id">{{ bank.name }}</option>
                             </select>
-                            <select v-model="paymentFilters.month" aria-label="Filtrar por mes">
+                            <select v-model="filtrosPagos.month" aria-label="Filtrar por mes">
                                 <option value="">Todos los meses</option>
-                                <option v-for="month in paymentMonths" :key="month" :value="month">{{ displayMonth(month) }}</option>
+                                <option v-for="month in mesesPagos" :key="month" :value="month">{{ mostrarMes(month) }}</option>
                             </select>
-                            <select v-model="paymentFilters.status" aria-label="Filtrar por estado">
+                            <select v-model="filtrosPagos.status" aria-label="Filtrar por estado">
                                 <option value="all">Todos los estados</option>
                                 <option value="posted">Confirmados</option>
                                 <option value="voided">Anulados</option>
                             </select>
                             <button
-                                v-if="paymentFilters.search || paymentFilters.bank || paymentFilters.month || paymentFilters.status !== 'all'"
+                                v-if="filtrosPagos.search || filtrosPagos.bank || filtrosPagos.month || filtrosPagos.status !== 'all'"
                                 type="button"
                                 class="button secondary small-button"
-                                @click="Object.assign(paymentFilters, { search: '', bank: '', month: '', status: 'all' })"
+                                @click="Object.assign(filtrosPagos, { search: '', bank: '', month: '', status: 'all' })"
                             >
                                 Limpiar
                             </button>
@@ -1953,7 +2144,7 @@ onBeforeUnmount(() => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="payment in paginatedPayments" :key="payment.id">
+                                    <tr v-for="payment in pagosPaginados" :key="payment.id">
                                         <td>
                                             <strong>
                                                 {{ payment.reference }}
@@ -1965,16 +2156,16 @@ onBeforeUnmount(() => {
                                             </small>
                                         </td>
                                         <td>
-                                            {{ displayDate(payment.paid_on) }}
+                                            {{ mostrarFecha(payment.paid_on) }}
                                         </td>
                                         <td>
-                                            {{ bankName(payment.bank_account_id) }}
+                                            {{ nombreBanco(payment.bank_account_id) }}
                                         </td>
                                         <td class="numeric">
-                                            {{ formatMoney(payment.amount_bs_cents, 'VES') }}
+                                            {{ formatearImporte(payment.amount_bs_cents, 'VES') }}
                                         </td>
                                         <td class="numeric">
-                                            {{ formatMoney(payment.amount_usd_cents) }}
+                                            {{ formatearImporte(payment.amount_usd_cents) }}
                                         </td>
                                         <td>
                                             <span
@@ -2000,14 +2191,14 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     aria-label="Anular pago"
-                                                    @click="openVoid('payments', payment)"
+                                                    @click="abrirAnulacion('payments', payment)"
                                                 >
                                                     <X :size="16" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         </td>
                                     </tr>
-                                    <tr v-if="!filteredPayments.length">
+                                    <tr v-if="!pagosFiltrados.length">
                                         <td colspan="7" class="empty-cell">
                                             {{ workspace.payments.length ? 'No hay pagos que coincidan con los filtros.' : 'Los pagos registrados aparecerán aquí con su referencia y tasa de cambio.' }}
                                         </td>
@@ -2015,11 +2206,11 @@ onBeforeUnmount(() => {
                                 </tbody>
                             </table>
                         </div>
-                        <div v-if="filteredPayments.length > PAGE_SIZE" class="table-pagination">
-                            <span class="pagination-info">Página {{ paymentsPage }} de {{ paymentsTotalPages }} · {{ filteredPayments.length }} registros</span>
+                        <div v-if="pagosFiltrados.length > PAGE_SIZE" class="table-pagination">
+                            <span class="pagination-info">Página {{ paginaPagos }} de {{ paymentsTotalPages }} · {{ pagosFiltrados.length }} registros</span>
                             <div class="button-row">
-                                <button type="button" class="button secondary small-button" :disabled="paymentsPage <= 1" @click="paymentsPage--">Anterior</button>
-                                <button type="button" class="button secondary small-button" :disabled="paymentsPage >= paymentsTotalPages" @click="paymentsPage++">Siguiente</button>
+                                <button type="button" class="button secondary small-button" :disabled="paginaPagos <= 1" @click="paginaPagos--">Anterior</button>
+                                <button type="button" class="button secondary small-button" :disabled="paginaPagos >= paymentsTotalPages" @click="paginaPagos++">Siguiente</button>
                             </div>
                         </div>
                     </section>
@@ -2039,37 +2230,37 @@ onBeforeUnmount(() => {
                         </div>
                         <div v-if="can('treasury.manage')" class="button-row">
                             <button
-                                v-if="treasuryTab === 'expenses'"
+                                v-if="pestanaTesoreria === 'expenses'"
                                 type="button"
                                 class="button primary"
-                                @click="openExpense()"
+                                @click="abrirGasto()"
                             >
                                 <Plus :size="18" aria-hidden="true" />
                                 Registrar gasto pagado
                             </button>
-                            <button v-if="treasuryTab === 'banks'" type="button" class="button primary" @click="openBank()">
+                            <button v-if="pestanaTesoreria === 'banks'" type="button" class="button primary" @click="abrirCuentaBancaria()">
                                 <Plus :size="18" aria-hidden="true" />
                                 Agregar cuenta
                             </button>
-                            <button v-if="treasuryTab === 'funds'" type="button" class="button primary" @click="openFund()">
+                            <button v-if="pestanaTesoreria === 'funds'" type="button" class="button primary" @click="abrirFondo()">
                                 <Plus :size="18" aria-hidden="true" />
                                 Apertura de fondo
                             </button>
                         </div>
                         <button
-                            v-if="treasuryTab === 'rates' && can('finance.manage')"
+                            v-if="pestanaTesoreria === 'rates' && can('finance.manage')"
                             type="button"
                             class="button primary"
-                            @click="openRate()"
+                            @click="abrirTasa()"
                         >
                             <Plus :size="18" aria-hidden="true" />
                             Registrar tasa
                         </button>
                         <button
-                            v-if="treasuryTab === 'templates' && can('finance.manage')"
+                            v-if="pestanaTesoreria === 'templates' && can('finance.manage')"
                             type="button"
                             class="button primary"
-                            @click="openTemplate()"
+                            @click="abrirPlantilla()"
                         >
                             <Plus :size="18" aria-hidden="true" />
                             Agregar concepto
@@ -2079,9 +2270,9 @@ onBeforeUnmount(() => {
                         <button
                             type="button"
                             role="tab"
-                            :aria-selected="String(treasuryTab === 'expenses')"
-                            :class="{ active: treasuryTab === 'expenses' }"
-                            @click="treasuryTab = 'expenses'"
+                            :aria-selected="String(pestanaTesoreria === 'expenses')"
+                            :class="{ active: pestanaTesoreria === 'expenses' }"
+                            @click="pestanaTesoreria = 'expenses'"
                             @keydown="handleTabKeydown"
                         >
                             Gastos pagados
@@ -2089,9 +2280,9 @@ onBeforeUnmount(() => {
                         <button
                             type="button"
                             role="tab"
-                            :aria-selected="String(treasuryTab === 'banks')"
-                            :class="{ active: treasuryTab === 'banks' }"
-                            @click="treasuryTab = 'banks'"
+                            :aria-selected="String(pestanaTesoreria === 'banks')"
+                            :class="{ active: pestanaTesoreria === 'banks' }"
+                            @click="pestanaTesoreria = 'banks'"
                             @keydown="handleTabKeydown"
                         >
                             Cuentas bancarias
@@ -2099,9 +2290,9 @@ onBeforeUnmount(() => {
                         <button
                             type="button"
                             role="tab"
-                            :aria-selected="String(treasuryTab === 'funds')"
-                            :class="{ active: treasuryTab === 'funds' }"
-                            @click="treasuryTab = 'funds'"
+                            :aria-selected="String(pestanaTesoreria === 'funds')"
+                            :class="{ active: pestanaTesoreria === 'funds' }"
+                            @click="pestanaTesoreria = 'funds'"
                             @keydown="handleTabKeydown"
                         >
                             Fondos
@@ -2110,9 +2301,9 @@ onBeforeUnmount(() => {
                             v-if="can('finance.manage')"
                             type="button"
                             role="tab"
-                            :aria-selected="String(treasuryTab === 'templates')"
-                            :class="{ active: treasuryTab === 'templates' }"
-                            @click="treasuryTab = 'templates'"
+                            :aria-selected="String(pestanaTesoreria === 'templates')"
+                            :class="{ active: pestanaTesoreria === 'templates' }"
+                            @click="pestanaTesoreria = 'templates'"
                             @keydown="handleTabKeydown"
                         >
                             Gastos habituales
@@ -2121,43 +2312,43 @@ onBeforeUnmount(() => {
                             v-if="can('finance.view')"
                             type="button"
                             role="tab"
-                            :aria-selected="String(treasuryTab === 'rates')"
-                            :class="{ active: treasuryTab === 'rates' }"
-                            @click="treasuryTab = 'rates'"
+                            :aria-selected="String(pestanaTesoreria === 'rates')"
+                            :class="{ active: pestanaTesoreria === 'rates' }"
+                            @click="pestanaTesoreria = 'rates'"
                             @keydown="handleTabKeydown"
                         >
                             Tasas de cambio
                         </button>
                     </div>
-                    <section v-if="treasuryTab === 'expenses'" class="panel">
+                    <section v-if="pestanaTesoreria === 'expenses'" class="panel">
                         <div class="panel-heading">
                             <h2>Gastos pagados</h2>
                             <span v-if="workspace.expenses.length" class="filter-meta">
-                                {{ filteredExpenses.length }} de {{ workspace.expenses.length }}
+                                {{ gastosFiltrados.length }} de {{ workspace.expenses.length }}
                             </span>
                         </div>
                         <div v-if="workspace.expenses.length" class="table-filters">
                             <div class="search-input">
                                 <Search :size="16" aria-hidden="true" />
-                                <input v-model="expenseFilters.search" type="search" placeholder="Buscar concepto o referencia…" aria-label="Buscar gasto" />
+                                <input v-model="filtrosGastos.search" type="search" placeholder="Buscar concepto o referencia…" aria-label="Buscar gasto" />
                             </div>
-                            <select v-model="expenseFilters.bank" aria-label="Filtrar gasto por cuenta">
+                            <select v-model="filtrosGastos.bank" aria-label="Filtrar gasto por cuenta">
                                 <option value="">Todas las cuentas</option>
                                 <option v-for="bank in workspace.banks" :key="bank.id" :value="bank.id">{{ bank.name }}</option>
                             </select>
-                            <select v-model="expenseFilters.fund" aria-label="Filtrar por fondo">
+                            <select v-model="filtrosGastos.fund" aria-label="Filtrar por fondo">
                                 <option value="all">Todos los fondos</option>
                                 <option v-for="(label, value) in fundLabels" :key="value" :value="value">{{ label }}</option>
                             </select>
-                            <select v-model="expenseFilters.month" aria-label="Filtrar gasto por mes">
+                            <select v-model="filtrosGastos.month" aria-label="Filtrar gasto por mes">
                                 <option value="">Todos los meses</option>
-                                <option v-for="month in expenseMonths" :key="month" :value="month">{{ displayMonth(month) }}</option>
+                                <option v-for="month in mesesGastos" :key="month" :value="month">{{ mostrarMes(month) }}</option>
                             </select>
                             <button
-                                v-if="expenseFilters.search || expenseFilters.bank || expenseFilters.fund !== 'all' || expenseFilters.month"
+                                v-if="filtrosGastos.search || filtrosGastos.bank || filtrosGastos.fund !== 'all' || filtrosGastos.month"
                                 type="button"
                                 class="button secondary small-button"
-                                @click="Object.assign(expenseFilters, { search: '', bank: '', fund: 'all', month: '' })"
+                                @click="Object.assign(filtrosGastos, { search: '', bank: '', fund: 'all', month: '' })"
                             >
                                 Limpiar
                             </button>
@@ -2192,28 +2383,28 @@ onBeforeUnmount(() => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="expense in paginatedExpenses" :key="expense.id">
+                                    <tr v-for="expense in gastosPaginados" :key="expense.id">
                                         <td>
                                             <strong>
                                                 {{ expense.description }}
                                             </strong>
                                             <small class="cell-subtext">
-                                                {{ bankName(expense.bank_account_id) }}
+                                                {{ nombreBanco(expense.bank_account_id) }}
                                                 ·
                                                 {{ expense.reference }}
                                             </small>
                                         </td>
                                         <td>
-                                            {{ displayDate(expense.paid_on) }}
+                                            {{ mostrarFecha(expense.paid_on) }}
                                         </td>
                                         <td>
                                             {{ fundLabels[expense.fund] }}
                                         </td>
                                         <td class="numeric">
-                                            {{ formatMoney(expense.amount_bs_cents, 'VES') }}
+                                            {{ formatearImporte(expense.amount_bs_cents, 'VES') }}
                                         </td>
                                         <td class="numeric">
-                                            {{ formatMoney(expense.amount_usd_cents) }}
+                                            {{ formatearImporte(expense.amount_usd_cents) }}
                                         </td>
                                         <td>
                                             <span
@@ -2230,14 +2421,14 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     aria-label="Anular gasto"
-                                                    @click="openVoid('expenses', expense)"
+                                                    @click="abrirAnulacion('expenses', expense)"
                                                 >
                                                     <X :size="16" aria-hidden="true" />
                                                 </button>
                                             </div>
                                         </td>
                                     </tr>
-                                    <tr v-if="!filteredExpenses.length">
+                                    <tr v-if="!gastosFiltrados.length">
                                         <td colspan="7" class="empty-cell">
                                             {{ workspace.expenses.length ? 'No hay gastos que coincidan con los filtros.' : 'Registra los pagos realizados a servicios y proveedores.' }}
                                         </td>
@@ -2245,15 +2436,15 @@ onBeforeUnmount(() => {
                                 </tbody>
                             </table>
                         </div>
-                        <div v-if="filteredExpenses.length > PAGE_SIZE" class="table-pagination">
-                            <span class="pagination-info">Página {{ expensesPage }} de {{ expensesTotalPages }} · {{ filteredExpenses.length }} registros</span>
+                        <div v-if="gastosFiltrados.length > PAGE_SIZE" class="table-pagination">
+                            <span class="pagination-info">Página {{ paginaGastos }} de {{ expensesTotalPages }} · {{ gastosFiltrados.length }} registros</span>
                             <div class="button-row">
-                                <button type="button" class="button secondary small-button" :disabled="expensesPage <= 1" @click="expensesPage--">Anterior</button>
-                                <button type="button" class="button secondary small-button" :disabled="expensesPage >= expensesTotalPages" @click="expensesPage++">Siguiente</button>
+                                <button type="button" class="button secondary small-button" :disabled="paginaGastos <= 1" @click="paginaGastos--">Anterior</button>
+                                <button type="button" class="button secondary small-button" :disabled="paginaGastos >= expensesTotalPages" @click="paginaGastos++">Siguiente</button>
                             </div>
                         </div>
                     </section>
-                    <div v-if="treasuryTab === 'banks'" class="bank-grid">
+                    <div v-if="pestanaTesoreria === 'banks'" class="bank-grid">
                         <article v-for="bank in workspace.banks" :key="bank.id" class="panel bank-card">
                             <div class="panel-heading">
                                 <span class="bank-icon">
@@ -2270,11 +2461,11 @@ onBeforeUnmount(() => {
                                 Saldo registrado
                             </p>
                             <strong class="bank-balance">
-                                {{ formatMoney(bank.balance_bs_cents ?? workspace.dashboard.accounts?.find(account => account.id === bank.id)?.balance_bs_cents ?? bank.opening_balance_bs_cents, 'VES') }}
+                                {{ formatearImporte(bank.balance_bs_cents ?? workspace.dashboard.accounts?.find(account => account.id === bank.id)?.balance_bs_cents ?? bank.opening_balance_bs_cents, 'VES') }}
                             </strong>
                             <p class="bank-opening">
                                 Apertura ·
-                                {{ formatMoney(bank.opening_balance_bs_cents, 'VES') }}
+                                {{ formatearImporte(bank.opening_balance_bs_cents, 'VES') }}
                             </p>
                         </article>
                         <section v-if="!workspace.banks.length" class="panel empty-state">
@@ -2287,14 +2478,14 @@ onBeforeUnmount(() => {
                             </p>
                         </section>
                     </div>
-                    <div v-if="treasuryTab === 'funds'" class="fund-grid">
+                    <div v-if="pestanaTesoreria === 'funds'" class="fund-grid">
                         <article class="panel fund-card">
                             <ShieldCheck :size="24" />
                             <h2>
                                 Fondo de reserva
                             </h2>
                             <strong>
-                                {{ formatMoney(workspace.dashboard.reserve_usd_cents) }}
+                                {{ formatearImporte(workspace.dashboard.reserve_usd_cents) }}
                             </strong>
                             <p>
                                 Saldo cobrado y disponible para gastos de reserva.
@@ -2306,14 +2497,14 @@ onBeforeUnmount(() => {
                                 Provisiones
                             </h2>
                             <strong>
-                                {{ formatMoney(workspace.dashboard.provision_usd_cents) }}
+                                {{ formatearImporte(workspace.dashboard.provision_usd_cents) }}
                             </strong>
                             <p>
                                 Saldo registrado para conceptos provisionados.
                             </p>
                         </article>
                     </div>
-                    <section v-if="treasuryTab === 'templates'" class="panel">
+                    <section v-if="pestanaTesoreria === 'templates'" class="panel">
                         <div class="table-scroll">
                             <table>
                                 <thead>
@@ -2354,7 +2545,7 @@ onBeforeUnmount(() => {
                                             {{ categories[template.category] }}
                                         </td>
                                         <td class="numeric">
-                                            {{ formatMoney(template.amount_usd_cents) }}
+                                            {{ formatearImporte(template.amount_usd_cents) }}
                                         </td>
                                         <td>
                                             {{ template.recurring ? 'Sí' : 'No' }}
@@ -2371,7 +2562,7 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     aria-label="Editar gasto habitual"
-                                                    @click="openTemplate(template)"
+                                                    @click="abrirPlantilla(template)"
                                                 >
                                                     <Pencil :size="16" aria-hidden="true" />
                                                 </button>
@@ -2388,7 +2579,7 @@ onBeforeUnmount(() => {
                         </div>
                     </section>
                 </template>
-                <section v-if="page === 'treasury' && treasuryTab === 'rates'" class="panel">
+                <section v-if="page === 'treasury' && pestanaTesoreria === 'rates'" class="panel">
                     <div class="table-scroll">
                         <table>
                             <thead>
@@ -2410,7 +2601,7 @@ onBeforeUnmount(() => {
                             <tbody>
                                 <tr v-for="rate in workspace.rates" :key="rate.id">
                                     <td>
-                                        {{ displayDate(rate.date) }}
+                                        {{ mostrarFecha(rate.date) }}
                                     </td>
                                     <td class="numeric">
                                         {{ Number(rate.rate_micros) / 1000000 }}
@@ -2422,7 +2613,7 @@ onBeforeUnmount(() => {
                                         </small>
                                     </td>
                                     <td>
-                                        {{ displayDate(rate.reference_date) }}
+                                        {{ mostrarFecha(rate.reference_date) }}
                                     </td>
                                 </tr>
                                 <tr v-if="!workspace.rates.length">
@@ -2451,7 +2642,7 @@ onBeforeUnmount(() => {
                             v-if="can('communications.manage')"
                             type="button"
                             class="button primary"
-                            @click="openCommunication()"
+                            @click="abrirComunicacion()"
                         >
                             <Mail :size="18" aria-hidden="true" />
                             Preparar correo
@@ -2462,15 +2653,15 @@ onBeforeUnmount(() => {
                         class="alert info"
                     >
                         <Mail :size="18" aria-hidden="true" />
-                        <span class="alert-content">El correo está en modo de vista previa. Puedes revisar los mensajes preparados antes de configurar el servicio de envío.</span>
+                        <span class="alert-content">El correo está en modo de vista previa. El superusuario puede conectar la cuenta de Gmail del condominio en Configuración para activar el envío real.</span>
                     </div>
                     <div class="tabs section-tabs" role="tablist" aria-label="Secciones de documentos">
                         <button
                             type="button"
                             role="tab"
-                            :aria-selected="String(documentsTab === 'reports')"
-                            :class="{ active: documentsTab === 'reports' }"
-                            @click="documentsTab = 'reports'"
+                            :aria-selected="String(pestanaDocumentos === 'reports')"
+                            :class="{ active: pestanaDocumentos === 'reports' }"
+                            @click="pestanaDocumentos = 'reports'"
                             @keydown="handleTabKeydown"
                         >
                             Rendición de cuentas
@@ -2479,9 +2670,9 @@ onBeforeUnmount(() => {
                             v-if="can('finance.view')"
                             type="button"
                             role="tab"
-                            :aria-selected="String(documentsTab === 'charges')"
-                            :class="{ active: documentsTab === 'charges' }"
-                            @click="documentsTab = 'charges'"
+                            :aria-selected="String(pestanaDocumentos === 'charges')"
+                            :class="{ active: pestanaDocumentos === 'charges' }"
+                            @click="pestanaDocumentos = 'charges'"
                             @keydown="handleTabKeydown"
                         >
                             Avisos de cobro
@@ -2490,36 +2681,36 @@ onBeforeUnmount(() => {
                             v-if="can('finance.view')"
                             type="button"
                             role="tab"
-                            :aria-selected="String(documentsTab === 'statements')"
-                            :class="{ active: documentsTab === 'statements' }"
-                            @click="documentsTab = 'statements'"
+                            :aria-selected="String(pestanaDocumentos === 'statements')"
+                            :class="{ active: pestanaDocumentos === 'statements' }"
+                            @click="pestanaDocumentos = 'statements'"
                             @keydown="handleTabKeydown"
                         >
-                            Estados de cuenta
+                            {{ ['superuser', 'admin'].includes(user.role) ? 'Estados de cuenta y solvencias' : 'Estados de cuenta' }}
                         </button>
                         <button
                             v-if="can('communications.manage')"
                             type="button"
                             role="tab"
-                            :aria-selected="String(documentsTab === 'deliveries')"
-                            :class="{ active: documentsTab === 'deliveries' }"
-                            @click="documentsTab = 'deliveries'"
+                            :aria-selected="String(pestanaDocumentos === 'deliveries')"
+                            :class="{ active: pestanaDocumentos === 'deliveries' }"
+                            @click="pestanaDocumentos = 'deliveries'"
                             @keydown="handleTabKeydown"
                         >
                             Correos
                         </button>
                     </div>
                     <section class="panel">
-                        <div v-if="documentsTab === 'reports'" class="community-reports">
+                        <div v-if="pestanaDocumentos === 'reports'" class="community-reports">
                             <details v-for="period in workspace.periods.filter(period => period.status === 'issued')" :key="period.id" class="period-report">
                                 <summary>
-                                    <span>{{ displayMonth(period.month) }}</span>
-                                    <strong>{{ formatMoney(period.total_usd_cents) }}</strong>
+                                    <span>{{ mostrarMes(period.month) }}</span>
+                                    <strong>{{ formatearImporte(period.total_usd_cents) }}</strong>
                                 </summary>
                                 <div class="report-totals">
-                                    <span>Base distribuible <strong>{{ formatMoney(period.net_usd_cents) }}</strong></span>
-                                    <span>Reserva del período <strong>{{ formatMoney(period.reserve_usd_cents) }}</strong></span>
-                                    <span>Cuota por TH <strong>{{ formatMoney(period.unit_charge_usd_cents) }}</strong></span>
+                                    <span>Base distribuible <strong>{{ formatearImporte(period.net_usd_cents) }}</strong></span>
+                                    <span>Reserva del período <strong>{{ formatearImporte(period.reserve_usd_cents) }}</strong></span>
+                                    <span>Cuota por TH <strong>{{ formatearImporte(period.unit_charge_usd_cents) }}</strong></span>
                                 </div>
                                 <div class="table-scroll">
                                     <table>
@@ -2530,7 +2721,7 @@ onBeforeUnmount(() => {
                                             <tr v-for="item in workspace.items.filter(item => item.financial_period_id === period.id)" :key="item.id">
                                                 <td>{{ item.description }}</td>
                                                 <td>{{ categories[item.category] }}</td>
-                                                <td class="numeric">{{ formatMoney(item.amount_usd_cents) }}</td>
+                                                <td class="numeric">{{ formatearImporte(item.amount_usd_cents) }}</td>
                                             </tr>
                                         </tbody>
                                     </table>
@@ -2538,27 +2729,27 @@ onBeforeUnmount(() => {
                             </details>
                             <p v-if="!workspace.periods.some(period => period.status === 'issued')" class="empty-cell">El detalle de los gastos estará disponible al emitir cada período.</p>
                         </div>
-                        <template v-if="documentsTab === 'charges'">
+                        <template v-if="pestanaDocumentos === 'charges'">
                             <div class="panel-heading">
                                 <h2>Avisos de cobro emitidos</h2>
                                 <span v-if="workspace.charges.length" class="filter-meta">
-                                    {{ filteredCharges.length }} de {{ workspace.charges.length }}
+                                    {{ cargosFiltrados.length }} de {{ workspace.charges.length }}
                                 </span>
                             </div>
                             <div v-if="workspace.charges.length" class="table-filters">
                                 <div class="search-input">
                                     <Search :size="16" aria-hidden="true" />
-                                    <input v-model="chargeFilters.search" type="search" placeholder="Buscar TH o concepto…" aria-label="Buscar aviso de cobro" />
+                                    <input v-model="filtrosCargos.search" type="search" placeholder="Buscar TH o concepto…" aria-label="Buscar aviso de cobro" />
                                 </div>
-                                <select v-model="chargeFilters.periodId" aria-label="Filtrar por período">
+                                <select v-model="filtrosCargos.periodId" aria-label="Filtrar por período">
                                     <option value="">Todos los períodos</option>
-                                    <option v-for="period in workspace.periods.filter(p => p.status === 'issued')" :key="period.id" :value="period.id">{{ displayMonth(period.month) }}</option>
+                                    <option v-for="period in workspace.periods.filter(p => p.status === 'issued')" :key="period.id" :value="period.id">{{ mostrarMes(period.month) }}</option>
                                 </select>
                                 <button
-                                    v-if="chargeFilters.search || chargeFilters.periodId"
+                                    v-if="filtrosCargos.search || filtrosCargos.periodId"
                                     type="button"
                                     class="button secondary small-button"
-                                    @click="Object.assign(chargeFilters, { search: '', periodId: '' })"
+                                    @click="Object.assign(filtrosCargos, { search: '', periodId: '' })"
                                 >
                                     Limpiar
                                 </button>
@@ -2587,20 +2778,20 @@ onBeforeUnmount(() => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <tr v-for="charge in paginatedCharges" :key="charge.id">
+                                        <tr v-for="charge in cargosPaginados" :key="charge.id">
                                             <td>
                                                 <strong>
-                                                    {{ propertyCode(charge.property_id) }}
+                                                    {{ codigoInmueble(charge.property_id) }}
                                                 </strong>
                                             </td>
                                             <td>
-                                                {{ displayMonth(charge.period?.month ?? workspace.periods.find(period => period.id === charge.financial_period_id)?.month) }}
+                                                {{ mostrarMes(charge.period?.month ?? workspace.periods.find(period => period.id === charge.financial_period_id)?.month) }}
                                             </td>
                                             <td>
                                                 {{ charge.description ?? 'Cuota del condominio' }}
                                             </td>
                                             <td class="numeric">
-                                                {{ formatMoney(chargeTotal(charge)) }}
+                                                {{ formatearImporte(totalCargo(charge)) }}
                                             </td>
                                             <td>
                                                 <a
@@ -2614,7 +2805,7 @@ onBeforeUnmount(() => {
                                                 </a>
                                             </td>
                                         </tr>
-                                        <tr v-if="!filteredCharges.length">
+                                        <tr v-if="!cargosFiltrados.length">
                                             <td colspan="5" class="empty-cell">
                                                 {{ workspace.charges.length ? 'No hay avisos que coincidan con los filtros.' : 'Los avisos estarán disponibles al emitir un período.' }}
                                             </td>
@@ -2622,15 +2813,15 @@ onBeforeUnmount(() => {
                                     </tbody>
                                 </table>
                             </div>
-                            <div v-if="filteredCharges.length > CHARGES_PAGE_SIZE" class="table-pagination">
-                                <span class="pagination-info">Página {{ chargesPage }} de {{ chargesTotalPages }} · {{ filteredCharges.length }} avisos</span>
+                            <div v-if="cargosFiltrados.length > CHARGES_PAGE_SIZE" class="table-pagination">
+                                <span class="pagination-info">Página {{ paginaCargos }} de {{ chargesTotalPages }} · {{ cargosFiltrados.length }} avisos</span>
                                 <div class="button-row">
-                                    <button type="button" class="button secondary small-button" :disabled="chargesPage <= 1" @click="chargesPage--">Anterior</button>
-                                    <button type="button" class="button secondary small-button" :disabled="chargesPage >= chargesTotalPages" @click="chargesPage++">Siguiente</button>
+                                    <button type="button" class="button secondary small-button" :disabled="paginaCargos <= 1" @click="paginaCargos--">Anterior</button>
+                                    <button type="button" class="button secondary small-button" :disabled="paginaCargos >= chargesTotalPages" @click="paginaCargos++">Siguiente</button>
                                 </div>
                             </div>
                         </template>
-                        <div v-if="documentsTab === 'statements'" class="table-scroll">
+                        <div v-if="pestanaDocumentos === 'statements'" class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -2655,7 +2846,7 @@ onBeforeUnmount(() => {
                                             </strong>
                                         </td>
                                         <td>
-                                            {{ occupantsFor(property.id, 'owner') }}
+                                            {{ ocupantesDe(property.id, 'owner') }}
                                         </td>
                                         <td>
                                             <a
@@ -2667,6 +2858,14 @@ onBeforeUnmount(() => {
                                                 <Download :size="16" />
                                                 Estado de cuenta PDF
                                             </a>
+                                            <template v-if="['superuser', 'admin'].includes(user.role)">
+                                                <a v-if="property.debt_usd_cents === 0"
+                                                    :href="`/documents/properties/${property.id}/solvency`"
+                                                    target="_blank" rel="noopener" class="text-button">
+                                                    <Download :size="16" /> Solvencia de pago PDF
+                                                </a>
+                                                <small v-else class="cell-subtext">Solvencia no disponible por deuda pendiente.</small>
+                                            </template>
                                         </td>
                                     </tr>
                                     <tr v-if="!workspace.properties.length">
@@ -2677,19 +2876,19 @@ onBeforeUnmount(() => {
                                 </tbody>
                             </table>
                         </div>
-                        <template v-if="documentsTab === 'deliveries'">
+                        <template v-if="pestanaDocumentos === 'deliveries'">
                             <div class="panel-heading">
                                 <h2>Historial de correos</h2>
                                 <span v-if="workspace.deliveries.length" class="filter-meta">
-                                    {{ filteredDeliveries.length }} de {{ workspace.deliveries.length }}
+                                    {{ enviosFiltrados.length }} de {{ workspace.deliveries.length }}
                                 </span>
                             </div>
                             <div v-if="workspace.deliveries.length" class="table-filters">
                                 <div class="search-input">
                                     <Search :size="16" aria-hidden="true" />
-                                    <input v-model="deliveryFilters.search" type="search" placeholder="Buscar asunto o destinatario…" aria-label="Buscar correo" />
+                                    <input v-model="filtrosEnvios.search" type="search" placeholder="Buscar asunto o destinatario…" aria-label="Buscar correo" />
                                 </div>
-                                <select v-model="deliveryFilters.status" aria-label="Filtrar correo por estado">
+                                <select v-model="filtrosEnvios.status" aria-label="Filtrar correo por estado">
                                     <option value="all">Todos los estados</option>
                                     <option value="sent">Enviados</option>
                                     <option value="preview">Vista previa</option>
@@ -2698,10 +2897,10 @@ onBeforeUnmount(() => {
                                     <option value="failed">Fallidos</option>
                                 </select>
                                 <button
-                                    v-if="deliveryFilters.search || deliveryFilters.status !== 'all'"
+                                    v-if="filtrosEnvios.search || filtrosEnvios.status !== 'all'"
                                     type="button"
                                     class="button secondary small-button"
-                                    @click="Object.assign(deliveryFilters, { search: '', status: 'all' })"
+                                    @click="Object.assign(filtrosEnvios, { search: '', status: 'all' })"
                                 >
                                     Limpiar
                                 </button>
@@ -2730,7 +2929,7 @@ onBeforeUnmount(() => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <tr v-for="delivery in paginatedDeliveries" :key="delivery.id">
+                                        <tr v-for="delivery in enviosPaginados" :key="delivery.id">
                                             <td>
                                                 <strong>
                                                     {{ delivery.subject }}
@@ -2748,7 +2947,7 @@ onBeforeUnmount(() => {
                                                 </span>
                                             </td>
                                             <td>
-                                                {{ displayDate(delivery.created_at) }}
+                                                {{ mostrarFecha(delivery.created_at) }}
                                             </td>
                                             <td>
                                                 <div class="row-actions">
@@ -2757,7 +2956,7 @@ onBeforeUnmount(() => {
                                                         type="button"
                                                         class="text-button"
                                                         :disabled="busy || confirming"
-                                                        @click="requestConfirm({
+                                                        @click="pedirConfirmacion({
                                                             title: 'Reenviar correo',
                                                             description: 'Se intentará enviar nuevamente este mensaje al destinatario.',
                                                             details: [
@@ -2784,7 +2983,7 @@ onBeforeUnmount(() => {
                                                 </div>
                                             </td>
                                         </tr>
-                                        <tr v-if="!filteredDeliveries.length">
+                                        <tr v-if="!enviosFiltrados.length">
                                             <td colspan="5" class="empty-cell">
                                                 {{ workspace.deliveries.length ? 'No hay correos que coincidan con los filtros.' : 'Los correos preparados aparecerán aquí con su estado.' }}
                                             </td>
@@ -2792,11 +2991,11 @@ onBeforeUnmount(() => {
                                     </tbody>
                                 </table>
                             </div>
-                            <div v-if="filteredDeliveries.length > PAGE_SIZE" class="table-pagination">
-                                <span class="pagination-info">Página {{ deliveriesPage }} de {{ deliveriesTotalPages }} · {{ filteredDeliveries.length }} mensajes</span>
+                            <div v-if="enviosFiltrados.length > PAGE_SIZE" class="table-pagination">
+                                <span class="pagination-info">Página {{ paginaEnvios }} de {{ deliveriesTotalPages }} · {{ enviosFiltrados.length }} mensajes</span>
                                 <div class="button-row">
-                                    <button type="button" class="button secondary small-button" :disabled="deliveriesPage <= 1" @click="deliveriesPage--">Anterior</button>
-                                    <button type="button" class="button secondary small-button" :disabled="deliveriesPage >= deliveriesTotalPages" @click="deliveriesPage++">Siguiente</button>
+                                    <button type="button" class="button secondary small-button" :disabled="paginaEnvios <= 1" @click="paginaEnvios--">Anterior</button>
+                                    <button type="button" class="button secondary small-button" :disabled="paginaEnvios >= deliveriesTotalPages" @click="paginaEnvios++">Siguiente</button>
                                 </div>
                             </div>
                         </template>
@@ -2815,7 +3014,7 @@ onBeforeUnmount(() => {
                                 Asigna a cada persona las herramientas y los inmuebles que necesita.
                             </p>
                         </div>
-                        <button type="button" class="button primary" @click="openUser()">
+                        <button type="button" class="button primary" @click="abrirUsuario()">
                             <Plus :size="18" aria-hidden="true" />
                             Invitar persona
                         </button>
@@ -2880,7 +3079,7 @@ onBeforeUnmount(() => {
                                                     type="button"
                                                     class="icon-button"
                                                     :aria-label="`Editar ${account.name}`"
-                                                    @click="openUser(account)"
+                                                    @click="abrirUsuario(account)"
                                                 >
                                                     <Pencil :size="16" aria-hidden="true" />
                                                 </button>
@@ -2888,7 +3087,7 @@ onBeforeUnmount(() => {
                                                     v-if="account.activation_pending && account.active"
                                                     type="button"
                                                     class="button secondary small-button"
-                                                    @click="openDialog('reinvite', 'Renovar invitación', `/api/users/${account.id}/invite`, { name: account.name }, { submitLabel: 'Enviar invitación' })"
+                                                    @click="abrirDialogo('reinvite', 'Renovar invitación', `/api/users/${account.id}/invite`, { name: account.name }, { submitLabel: 'Enviar invitación' })"
                                                 >
                                                     {{ account.role === 'resident' ? 'Renovar enlace' : 'Reenviar invitación' }}
                                                 </button>
@@ -2908,7 +3107,7 @@ onBeforeUnmount(() => {
             </main>
             <footer class="workspace-footer">
                 <span>
-                    Terrazas del Atlántico · Sector C
+                    {{ condominiumName }}
                 </span>
                 <span>
                     Importes de cuenta en USD · Movimientos bancarios en Bs
@@ -2927,7 +3126,7 @@ onBeforeUnmount(() => {
         :errors="fieldErrors"
         :submit-label="dialog.submitLabel ?? 'Guardar'"
         @close="dialog = null"
-        @submit="saveDialog"
+        @submit="guardarDialogo"
     >
         <div v-if="dialog.kind === 'property'" class="form-grid">
             <label>
@@ -2970,18 +3169,16 @@ onBeforeUnmount(() => {
             </label>
         </div>
         <div v-if="dialog.kind === 'occupancy'" class="form-grid">
-            <label>
+            <label class="full-width">
                 Inmueble
-                <select v-model="form.property_id" required>
-                    <option disabled value="">
-                        Seleccionar inmueble
-                    </option>
-                    <option v-for="property in workspace.properties" :key="property.id" :value="property.id">
-                        {{ property.code }}
-                    </option>
-                </select>
+                <SelectorInmueble
+                    v-model="form.property_id"
+                    :properties="workspace.properties"
+                    placeholder="Seleccionar inmueble"
+                    required
+                />
             </label>
-            <label>
+            <label class="full-width">
                 Persona
                 <select v-model="form.person_id" required>
                     <option disabled value="">
@@ -2999,6 +3196,10 @@ onBeforeUnmount(() => {
                         {{ label }}
                     </option>
                 </select>
+            </label>
+            <label v-if="form.relationship === 'tenant'" class="checkbox-label full-width">
+                <input v-model="form.payment_responsible" type="checkbox" />
+                Asignar al inquilino los pagos y avisos de cobro del TH
             </label>
             <label>
                 Desde
@@ -3148,7 +3349,7 @@ onBeforeUnmount(() => {
                 </label>
                 <label>
                     Fecha de la transferencia
-                    <input v-model="form.paid_on" type="date" required :max="localDate()" :aria-invalid="fieldError('paid_on') ? 'true' : undefined" />
+                    <input v-model="form.paid_on" type="date" required :max="fechaLocal()" :aria-invalid="fieldError('paid_on') ? 'true' : undefined" />
                     <span v-if="fieldError('paid_on')" class="field-error">{{ fieldError('paid_on') }}</span>
                 </label>
                 <label>
@@ -3167,7 +3368,7 @@ onBeforeUnmount(() => {
                     <span v-if="fieldError('rate')" class="field-error">{{ fieldError('rate') }}</span>
                 </label>
                 <div class="rate-action">
-                    <button type="button" class="button secondary" :aria-busy="loadingRate || undefined" :disabled="loadingRate" @click="fetchRate">
+                    <button type="button" class="button secondary" :aria-busy="loadingRate || undefined" :disabled="loadingRate" @click="consultarTasa">
                         <RefreshCw :size="16" :class="{ spin: loadingRate }" aria-hidden="true" />
                         {{ loadingRate ? 'Consultando…' : 'Consultar tasa de esta fecha' }}
                     </button>
@@ -3215,11 +3416,11 @@ onBeforeUnmount(() => {
                     Equivalente de la transferencia
                 </span>
                 <strong>
-                    {{ formatMoney(rateEquivalentCents) }}
+                    {{ formatearImporte(rateEquivalentCents) }}
                 </strong>
             </div>
             <p v-if="form.rate_source && form.rate" class="form-help rate-reference">
-                {{ form.rate_source }} · Referencia del {{ displayDate(form.rate_reference_date) }}
+                {{ form.rate_source }} · Referencia del {{ mostrarFecha(form.rate_reference_date) }}
             </p>
             <div v-if="dialog.kind === 'payment'" class="payment-splits">
                 <div class="panel-heading">
@@ -3238,18 +3439,12 @@ onBeforeUnmount(() => {
                 <div v-for="(split, index) in form.splits" :key="index" class="split-row">
                     <label>
                         Inmueble
-                        <select v-model="split.property_id" required>
-                            <option disabled value="">
-                                Seleccionar TH
-                            </option>
-                            <option
-                                v-for="property in workspace.properties"
-                                :key="property.id"
-                                :value="property.id"
-                            >
-                                {{ property.code }}
-                            </option>
-                        </select>
+                        <SelectorInmueble
+                            v-model="split.property_id"
+                            :properties="workspace.properties"
+                            placeholder="Seleccionar TH"
+                            required
+                        />
                     </label>
                     <label>
                         Aplicar USD
@@ -3267,9 +3462,9 @@ onBeforeUnmount(() => {
                 </div>
                 <p class="form-help" :class="{ 'validation-error': splitCents !== rateEquivalentCents }">
                     Distribuido
-                    {{ formatMoney(splitCents) }}
+                    {{ formatearImporte(splitCents) }}
                     de
-                    {{ formatMoney(rateEquivalentCents) }}
+                    {{ formatearImporte(rateEquivalentCents) }}
                     . El excedente sobre la deuda quedará a favor del inmueble.
                 </p>
             </div>
@@ -3291,7 +3486,7 @@ onBeforeUnmount(() => {
         <div v-if="dialog.kind === 'rate'" class="form-grid">
             <label>
                 Fecha de aplicación
-                <input v-model="form.date" type="date" :max="localDate()" required :aria-invalid="fieldError('date') ? 'true' : undefined" />
+                <input v-model="form.date" type="date" :max="fechaLocal()" required :aria-invalid="fieldError('date') ? 'true' : undefined" />
                 <span v-if="fieldError('date')" class="field-error">{{ fieldError('date') }}</span>
             </label>
             <label>
@@ -3317,16 +3512,207 @@ onBeforeUnmount(() => {
         <div v-if="dialog.kind === 'settings'" class="form-grid">
             <label class="full-width">
                 Nombre del condominio
-                <input v-model="form.condominium_name" required maxlength="150" />
+                <input v-model="form.condominium_name" required maxlength="150" :aria-invalid="fieldError('condominium_name') ? 'true' : undefined" />
+                <span v-if="fieldError('condominium_name')" class="field-error">{{ fieldError('condominium_name') }}</span>
+            </label>
+            <label>
+                Inmuebles para el reparto de cuotas
+                <input v-model.number="form.units_count" type="number" min="1" max="1000000" step="1" required :aria-invalid="fieldError('units_count') ? 'true' : undefined" />
+                <span v-if="fieldError('units_count')" class="field-error">{{ fieldError('units_count') }}</span>
             </label>
             <label>
                 RIF
-                <input v-model="form.rif" maxlength="30" />
+                <input v-model="form.rif" maxlength="30" :aria-invalid="fieldError('rif') ? 'true' : undefined" />
+                <span v-if="fieldError('rif')" class="field-error">{{ fieldError('rif') }}</span>
             </label>
-            <label>
-                Correo de contacto
-                <input v-model="form.contact_email" type="email" />
+            <label class="full-width">
+                Correo de contacto y respuestas
+                <input v-model.trim="form.contact_email" type="email" maxlength="255" placeholder="administracion@condominio.com" :aria-invalid="fieldError('contact_email') ? 'true' : undefined" />
+                <span v-if="fieldError('contact_email')" class="field-error">{{ fieldError('contact_email') }}</span>
+                <span class="form-help">
+                    Aparece en el encabezado de los PDFs y en el pie de los correos, y recibe las respuestas («Reply-To») cuando un vecino responde un mensaje enviado por el sistema.
+                </span>
+                <button
+                    v-if="workspace.gmail?.connected && workspace.gmail.email && form.contact_email !== workspace.gmail.email"
+                    type="button"
+                    class="text-button"
+                    @click="form.contact_email = workspace.gmail.email"
+                >
+                    Usar el mismo correo de Gmail conectado ({{ workspace.gmail.email }})
+                </button>
             </label>
+            <fieldset v-if="workspace.gmail" class="full-width">
+                <legend>Envío oficial con Gmail (gmail.googleapis.com)</legend>
+                <div class="gmail-connection-card">
+                    <div class="gmail-connection-header">
+                        <div class="gmail-account-meta">
+                            <span class="badge" :class="workspace.gmail.connected ? 'green' : 'yellow'">
+                                {{ workspace.gmail.connected ? 'Gmail conectado' : workspace.gmail.configured ? 'Sin cuenta conectada' : 'Credenciales pendientes' }}
+                            </span>
+                            <strong v-if="workspace.gmail.email">{{ workspace.gmail.email }}</strong>
+                        </div>
+                        <div class="button-row">
+                            <button
+                                type="button"
+                                class="button secondary small-button"
+                                :aria-expanded="String(showGmailGuide || !workspace.gmail.configured)"
+                                aria-controls="gmail-setup-guide"
+                                @click="showGmailGuide = !showGmailGuide"
+                            >
+                                <BookOpen :size="15" aria-hidden="true" />
+                                {{ showGmailGuide ? 'Ocultar guía' : 'Guía paso a paso' }}
+                            </button>
+                            <a v-if="workspace.gmail.configured" :href="workspace.gmail.connect_url" class="button small-button" :class="workspace.gmail.connected ? 'secondary' : 'primary'">
+                                <Mail :size="15" aria-hidden="true" />
+                                {{ workspace.gmail.connected ? 'Cambiar cuenta de Gmail' : 'Conectar cuenta de Gmail' }}
+                            </a>
+                            <button
+                                v-if="workspace.gmail.connected"
+                                type="button"
+                                class="button secondary small-button"
+                                :disabled="gmailBusy"
+                                @click="desconectarGmail"
+                            >
+                                Desconectar
+                            </button>
+                        </div>
+                    </div>
+                    <p v-if="workspace.gmail.connected" class="form-help">
+                        Todos los comunicados, avisos de cobro, recibos de pago e invitaciones se envían desde esta cuenta mediante autorización segura de Google (OAuth 2.0), sin guardar tu contraseña de Gmail.
+                    </p>
+                    <p v-else-if="workspace.gmail.configured" class="form-help">
+                        Pulsa «Conectar cuenta de Gmail» para elegir en Google la cuenta oficial desde la que saldrán los correos del condominio.
+                    </p>
+                    <p v-else class="form-help">
+                        Aún falta preparar la conexión con Google. Sigue la guía: toma unos 10 minutos y solo se hace una vez.
+                    </p>
+                    <div v-if="showGmailGuide || !workspace.gmail.configured" id="gmail-setup-guide" class="setup-guide">
+                        <div class="setup-guide-intro">
+                            <strong>¿Qué es esto?</strong>
+                            <p>
+                                Google exige que cada aplicación que envía correos se registre una vez en Google Cloud. Así el condominio obtiene permiso para enviar mensajes desde su Gmail sin guardar la contraseña de la cuenta (autorización OAuth 2.0).
+                            </p>
+                        </div>
+                        <ol class="setup-steps">
+                            <li v-for="(step, index) in gmailGuideSteps" :key="step.title" class="setup-step" :class="{ 'is-done': step.done }">
+                                <span class="setup-step-number" aria-hidden="true">
+                                    <Check v-if="step.done" :size="14" />
+                                    <template v-else>{{ index + 1 }}</template>
+                                </span>
+                                <div class="setup-step-body">
+                                    <strong>
+                                        {{ step.title }}
+                                        <span v-if="step.done" class="sr-only">(completado)</span>
+                                    </strong>
+                                    <p>{{ step.text }}</p>
+                                    <a v-if="step.link" :href="step.link" target="_blank" rel="noopener noreferrer" class="text-button">
+                                        {{ step.linkLabel }}
+                                        <ExternalLink :size="14" aria-hidden="true" />
+                                        <span class="sr-only">(se abre en una pestaña nueva)</span>
+                                    </a>
+                                    <template v-if="step.redirect">
+                                        <div class="copy-field">
+                                            <input ref="redirectUriInputRef" :value="workspace.gmail.redirect_uri" readonly aria-label="URI de redireccionamiento para Google Cloud" @focus="$event.target.select()" />
+                                            <button type="button" class="button secondary small-button" @click="copiarUriRedireccion">
+                                                <Check v-if="copiedRedirectUri" :size="15" aria-hidden="true" />
+                                                <Copy v-else :size="15" aria-hidden="true" />
+                                                {{ copiedRedirectUri ? 'Copiada' : 'Copiar' }}
+                                            </button>
+                                        </div>
+                                        <p v-if="gmailRedirectNeedsHttps" class="field-error">
+                                            Google solo acepta direcciones con https:// fuera de esta computadora. Activa el certificado SSL de tu dominio antes de conectar.
+                                        </p>
+                                    </template>
+                                    <div v-if="step.credentials" class="setup-credentials">
+                                        <p v-if="workspace.gmail.configured" class="form-help">
+                                            Credenciales activas ({{ workspace.gmail.credentials_source === 'env' ? 'archivo .env del servidor' : 'guardadas en la aplicación' }}): {{ workspace.gmail.client_id_preview }}. Escribe otras solo si quieres reemplazarlas.
+                                        </p>
+                                        <label>
+                                            ID de cliente (Client ID)
+                                            <input
+                                                v-model.trim="gmailCredentials.client_id"
+                                                autocomplete="off"
+                                                spellcheck="false"
+                                                placeholder="123456789-abc.apps.googleusercontent.com"
+                                                :aria-invalid="gmailCredentialErrors.client_id ? 'true' : undefined"
+                                                @keydown.enter.prevent="guardarCredencialesGmail"
+                                            />
+                                        </label>
+                                        <label>
+                                            Secreto del cliente (Client Secret)
+                                            <input
+                                                v-model.trim="gmailCredentials.client_secret"
+                                                type="password"
+                                                autocomplete="new-password"
+                                                spellcheck="false"
+                                                :placeholder="workspace.gmail.configured ? 'Déjalo vacío para conservar el actual' : 'GOCSPX-…'"
+                                                :aria-invalid="gmailCredentialErrors.client_secret ? 'true' : undefined"
+                                                @keydown.enter.prevent="guardarCredencialesGmail"
+                                            />
+                                        </label>
+                                        <div class="button-row">
+                                            <button
+                                                type="button"
+                                                class="button primary small-button"
+                                                :disabled="gmailBusy || !gmailCredentials.client_id"
+                                                :aria-busy="gmailBusy || undefined"
+                                                @click="guardarCredencialesGmail"
+                                            >
+                                                <LoaderCircle v-if="gmailBusy" class="spin" :size="15" aria-hidden="true" />
+                                                {{ gmailBusy ? 'Guardando…' : 'Guardar credenciales' }}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <a v-if="index === gmailGuideSteps.length - 1 && workspace.gmail.configured && !workspace.gmail.connected" :href="workspace.gmail.connect_url" class="button primary small-button">
+                                        <Mail :size="15" aria-hidden="true" />
+                                        Conectar cuenta de Gmail
+                                    </a>
+                                </div>
+                            </li>
+                        </ol>
+                        <div class="setup-guide-note">
+                            <strong>Publicar desde esta PC con Tailscale Funnel (gratis y con https:// fijo)</strong>
+                            <p>
+                                1) Inicia sesión en Tailscale en esta PC y habilita «HTTPS Certificates» y «Funnel» en tu panel de Tailscale.
+                                2) En la terminal ejecuta <code>npm run produccion:instalar-inicio</code> y <code>tailscale funnel --bg 8000</code>.
+                                3) Abre la dirección <code>https://…ts.net</code> que te entrega Tailscale, entra a esta guía, copia la nueva dirección del paso 4 en Google Cloud y pulsa «Conectar cuenta de Gmail».
+                            </p>
+                        </div>
+                    </div>
+                    <template v-if="!['log', 'array'].includes(workspace.mail_mode)">
+                        <label>
+                            Probar envío de correo
+                            <div class="copy-field">
+                                <input
+                                    v-model.trim="testEmailRecipient"
+                                    type="email"
+                                    placeholder="destino@correo.com"
+                                    aria-label="Correo destinatario para prueba"
+                                />
+                                <button
+                                    type="button"
+                                    class="button secondary"
+                                    :disabled="gmailBusy"
+                                    :aria-busy="gmailBusy || undefined"
+                                    @click="enviarCorreoPrueba"
+                                >
+                                    <LoaderCircle v-if="gmailBusy" class="spin" :size="16" aria-hidden="true" />
+                                    <Send v-else :size="16" aria-hidden="true" />
+                                    {{ gmailBusy ? 'Enviando…' : 'Enviar correo de prueba' }}
+                                </button>
+                            </div>
+                        </label>
+                    </template>
+                    <div v-if="gmailMessage" class="alert success" role="status">
+                        <Check :size="17" aria-hidden="true" />
+                        <span class="alert-content">{{ gmailMessage }}</span>
+                    </div>
+                    <div v-if="gmailError" class="alert error" role="alert">
+                        <AlertCircle :size="17" aria-hidden="true" />
+                        <span class="alert-content">{{ gmailError }}</span>
+                    </div>
+                </div>
+            </fieldset>
             <label class="full-width">
                 Instrucciones bancarias
                 <textarea v-model="form.bank_instructions" rows="3" maxlength="1500">
@@ -3337,7 +3723,11 @@ onBeforeUnmount(() => {
                 <textarea v-model="form.notes" rows="6" maxlength="4000">
                 </textarea>
             </label>
-            <button type="button" class="text-button" @click="openAudit">
+            <label v-if="workspace.settings.demo" class="checkbox-label full-width">
+                <input v-model="form.demo" type="checkbox" />
+                Mantener etiqueta «Demostración» en la barra superior y en los documentos PDF
+            </label>
+            <button type="button" class="text-button" @click="abrirAuditoria">
                 <ShieldCheck :size="16" />
                 Consultar registro de actividad
             </button>
@@ -3363,7 +3753,7 @@ onBeforeUnmount(() => {
                 <tbody>
                     <tr v-for="entry in workspace.audit" :key="entry.id">
                         <td>
-                            {{ displayDate(entry.created_at) }}
+                            {{ mostrarFecha(entry.created_at) }}
                         </td>
                         <td>
                             {{ activityLabels[entry.action] ?? entry.action }}
@@ -3410,7 +3800,7 @@ onBeforeUnmount(() => {
             </label>
             <label v-if="form.kind === 'notice'">
                 Período
-                <select v-model="form.period_id" required>
+                <select v-model="form.period_id" required :aria-invalid="fieldError('period_id') ? 'true' : undefined">
                     <option disabled value="">
                         Seleccionar período
                     </option>
@@ -3419,18 +3809,21 @@ onBeforeUnmount(() => {
                         :key="period.id"
                         :value="period.id"
                     >
-                        {{ displayMonth(period.month) }}
+                        {{ mostrarMes(period.month) }}
                     </option>
                 </select>
+                <span v-if="fieldError('period_id')" class="field-error">{{ fieldError('period_id') }}</span>
             </label>
             <label class="full-width">
                 Asunto
-                <input v-model="form.subject" required maxlength="255" />
+                <input v-model="form.subject" required maxlength="200" :aria-invalid="fieldError('subject') ? 'true' : undefined" />
+                <span v-if="fieldError('subject')" class="field-error">{{ fieldError('subject') }}</span>
             </label>
             <label class="full-width">
                 Mensaje
-                <textarea v-model="form.body" required rows="5">
+                <textarea v-model="form.body" required maxlength="10000" rows="5" :aria-invalid="fieldError('body') ? 'true' : undefined">
                 </textarea>
+                <span v-if="fieldError('body')" class="field-error">{{ fieldError('body') }}</span>
             </label>
             <fieldset class="full-width">
                 <legend>
@@ -3452,7 +3845,7 @@ onBeforeUnmount(() => {
             <label class="full-width">Enlace de un solo uso · 72 horas
                 <div class="copy-field">
                     <input ref="invitationInputRef" :value="form.url" readonly @focus="$event.target.select()" />
-                    <button type="button" class="button secondary" @click="copyInvitationUrl">
+                    <button type="button" class="button secondary" @click="copiarEnlaceInvitacion">
                         <Check v-if="copiedInvitation" :size="16" aria-hidden="true" />
                         <Copy v-else :size="16" aria-hidden="true" />
                         {{ copiedInvitation ? 'Copiado' : 'Copiar enlace' }}
@@ -3479,9 +3872,10 @@ onBeforeUnmount(() => {
                         Asistente
                     </option>
                     <option value="resident">Residente</option>
-                    <option v-if="user.manages_administrators || form.role === 'admin'" value="admin">
+                    <option v-if="user.role === 'superuser' || form.role === 'admin'" value="admin">
                         Administrador
                     </option>
+                    <option v-if="user.role === 'superuser'" value="superuser">Superusuario</option>
                 </select>
             </label>
             <label class="checkbox-label full-width">
@@ -3489,9 +3883,6 @@ onBeforeUnmount(() => {
                 Cuenta habilitada
             </label>
             <p v-if="dialog.method === 'POST'" class="form-help full-width">{{ form.role === 'resident' ? 'El residente indicará su correo al abrir la invitación de su TH.' : 'La persona recibirá por correo un enlace para elegir su contraseña.' }}</p>
-            <label v-if="form.role === 'admin' && user.manages_administrators" class="checkbox-label full-width">
-                <input v-model="form.manages_administrators" type="checkbox" /> Puede gestionar otras cuentas de administrador
-            </label>
             <fieldset v-if="form.role === 'assistant'" class="full-width">
                 <legend>
                     Permisos
@@ -3522,7 +3913,7 @@ onBeforeUnmount(() => {
                         Deuda pendiente
                     </span>
                     <strong class="tabular" :class="statement.debt_usd_cents > 0 ? 'amount-due' : 'amount-settled'">
-                        {{ formatMoney(statement.debt_usd_cents) }}
+                        {{ formatearImporte(statement.debt_usd_cents) }}
                     </strong>
                 </div>
                 <div>
@@ -3530,7 +3921,7 @@ onBeforeUnmount(() => {
                         Saldo a favor
                     </span>
                     <strong class="tabular" :class="statement.credit_usd_cents > 0 ? 'amount-credit' : 'amount-settled'">
-                        {{ formatMoney(statement.credit_usd_cents) }}
+                        {{ formatearImporte(statement.credit_usd_cents) }}
                     </strong>
                 </div>
                 <span class="badge" :class="statement.debt_usd_cents > 0 ? 'yellow' : 'green'">
@@ -3570,13 +3961,13 @@ onBeforeUnmount(() => {
                                 {{ charge.description ?? 'Cuota del condominio' }}
                             </td>
                             <td>
-                                {{ displayDate(charge.charged_on) }}
+                                {{ mostrarFecha(charge.charged_on) }}
                             </td>
                             <td class="numeric">
-                                {{ formatMoney(chargeTotal(charge)) }}
+                                {{ formatearImporte(totalCargo(charge)) }}
                             </td>
                             <td class="numeric">
-                                {{ formatMoney(charge.outstanding_usd_cents) }}
+                                {{ formatearImporte(charge.outstanding_usd_cents) }}
                             </td>
                         </tr>
                         <tr v-if="!statement.charges?.length">
@@ -3594,9 +3985,9 @@ onBeforeUnmount(() => {
                     <tbody>
                         <tr v-for="credit in statement.credits" :key="credit.id">
                             <td>{{ credit.kind === 'opening' ? 'Saldo inicial a favor' : `Transferencia ${credit.payment?.reference ?? ''}` }}</td>
-                            <td>{{ displayDate(credit.credited_on) }}</td>
-                            <td class="numeric">{{ formatMoney(credit.amount_usd_cents) }}</td>
-                            <td class="numeric">{{ formatMoney(credit.available_usd_cents) }}</td>
+                            <td>{{ mostrarFecha(credit.credited_on) }}</td>
+                            <td class="numeric">{{ formatearImporte(credit.amount_usd_cents) }}</td>
+                            <td class="numeric">{{ formatearImporte(credit.available_usd_cents) }}</td>
                         </tr>
                         <tr v-if="!statement.credits?.length"><td colspan="4" class="empty-cell">Todavía no hay abonos registrados.</td></tr>
                     </tbody>
@@ -3612,7 +4003,7 @@ onBeforeUnmount(() => {
         :submit-label="confirmAction.confirmLabel"
         :submit-tone="confirmAction.tone"
         @close="confirmAction = null"
-        @submit="executeConfirm"
+        @submit="ejecutarConfirmacion"
     >
         <div class="confirm-summary">
             <dl v-if="confirmAction.details?.length" class="confirm-details">

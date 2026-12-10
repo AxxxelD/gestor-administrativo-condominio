@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import {
     CheckCircle2, Clock, Download, ExternalLink, Eye, ImageOff, Receipt, XCircle,
 } from '@lucide/vue';
-import { api, displayDate, formatMoney } from '../api';
+import { api, mostrarFecha, formatearImporte } from '../api';
 import DialogoFormulario from './DialogoFormulario.vue';
 
 const props = defineProps({
@@ -26,11 +26,11 @@ const reasons = ['El pago no corresponde a la cuenta del condominio', 'El pago n
 const labels = { pending: 'Por verificar', approved: 'Aprobado', rejected: 'Rechazado' };
 const pendingCount = computed(() => props.reports.filter(item => item.status === 'pending').length);
 
-function propertyCode(id) {
+function codigoInmueble(id) {
     return props.properties.find(p => p.id === id)?.code ?? '—';
 }
 
-function bankName(id) {
+function nombreBanco(id) {
     return props.banks.find(b => b.id === id)?.name ?? '—';
 }
 
@@ -88,17 +88,17 @@ async function save() {
                 <tbody>
                     <tr v-for="report in reports" :key="report.id">
                         <td>
-                            <strong class="property-code">{{ propertyCode(report.property_id) }}</strong>
+                            <strong class="property-code">{{ codigoInmueble(report.property_id) }}</strong>
                             <small v-if="report.resident" class="cell-subtext">{{ report.resident.name }}</small>
                             <small class="cell-subtext">{{ report.reference }}</small>
                         </td>
                         <td>
-                            {{ displayDate(report.paid_on) }}
-                            <small class="cell-subtext">{{ bankName(report.bank_account_id) }}</small>
+                            {{ mostrarFecha(report.paid_on) }}
+                            <small class="cell-subtext">{{ nombreBanco(report.bank_account_id) }}</small>
                         </td>
                         <td class="numeric">
-                            <strong>{{ formatMoney(report.amount_bs_cents, 'VES') }}</strong>
-                            <small class="cell-subtext">{{ formatMoney(report.amount_usd_cents) }} · {{ report.rate_micros / 1000000 }} Bs/USD</small>
+                            <strong>{{ formatearImporte(report.amount_bs_cents, 'VES') }}</strong>
+                            <small class="cell-subtext">{{ formatearImporte(report.amount_usd_cents) }} · {{ report.rate_micros / 1000000 }} Bs/USD</small>
                         </td>
                         <td>
                             <span
@@ -160,14 +160,14 @@ async function save() {
         <div class="review-layout">
             <div class="proof-viewer">
                 <div class="proof-summary-card">
-                    <strong class="property-code">{{ propertyCode(selected.property_id) }} · {{ selected.reference }}</strong>
+                    <strong class="property-code">{{ codigoInmueble(selected.property_id) }} · {{ selected.reference }}</strong>
                     <span class="muted small">
-                        {{ displayDate(selected.paid_on) }} · {{ bankName(selected.bank_account_id) }}
+                        {{ mostrarFecha(selected.paid_on) }} · {{ nombreBanco(selected.bank_account_id) }}
                     </span>
                     <span v-if="selected.resident" class="muted small">Reportado por {{ selected.resident.name }}</span>
                     <div class="proof-summary-amounts">
-                        <strong>{{ formatMoney(selected.amount_bs_cents, 'VES') }}</strong>
-                        <span class="amount-credit">{{ formatMoney(selected.amount_usd_cents) }}</span>
+                        <strong>{{ formatearImporte(selected.amount_bs_cents, 'VES') }}</strong>
+                        <span class="amount-credit">{{ formatearImporte(selected.amount_usd_cents) }}</span>
                     </div>
                 </div>
                 <div class="proof-preview-frame">

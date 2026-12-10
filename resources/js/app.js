@@ -1,4 +1,5 @@
 import { createApp } from 'vue';
 import Aplicacion from './Aplicacion.vue';
 
-createApp(Aplicacion).mount('#app');
+const root = document.getElementById('app');
+createApp(Aplicacion, { initialName: root.dataset.condominiumName }).mount(root);

@@ -35,7 +35,7 @@ export async function api(path, options = {}) {
     return data;
 }
 
-export function formatMoney(cents, currency = 'USD') {
+export function formatearImporte(cents, currency = 'USD') {
     const number = new Intl.NumberFormat('es-VE', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
@@ -44,11 +44,11 @@ export function formatMoney(cents, currency = 'USD') {
     return `${currency === 'USD' ? 'USD' : 'Bs'} ${number}`;
 }
 
-export function decimalAmount(cents) {
+export function importeDecimal(cents) {
     return (Number(cents ?? 0) / 100).toFixed(2);
 }
 
-export function localDate() {
+export function fechaLocal() {
     const parts = new Intl.DateTimeFormat('es-VE', {
         timeZone: 'America/Caracas',
         year: 'numeric',
@@ -60,7 +60,7 @@ export function localDate() {
     return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-export function displayDate(date) {
+export function mostrarFecha(date) {
     if (!date) return '—';
 
     return new Intl.DateTimeFormat('es-VE', {
@@ -70,11 +70,18 @@ export function displayDate(date) {
     }).format(new Date(`${String(date).slice(0, 10)}T12:00:00`));
 }
 
-export function displayMonth(month) {
+export function mostrarMes(month) {
     if (!month) return '—';
 
     return new Intl.DateTimeFormat('es-VE', {
         month: 'long',
         year: 'numeric',
     }).format(new Date(`${String(month).slice(0, 7)}-01T12:00:00`));
+}
+
+export function formatearOpcionInmueble(property) {
+    const code = String(property?.code ?? '').trim();
+    const responsible = String(property?.responsible_name ?? '').trim() || 'Sin responsable asignado';
+
+    return `${code} — ${responsible}`;
 }

@@ -174,7 +174,7 @@ async function iniciar() {
     await esperar(async () => (await pagina(`${url}/up`)).estado === 200, 'Laravel');
     ejecutar(php, ['artisan', 'schedule:work', '--no-interaction'], 'Tareas programadas');
     await esperar(async () => (await pagina('http://127.0.0.1:5173/@vite/client')).estado === 200, 'Vite');
-    if (!['log', 'array'].includes(datos.MAIL_MAILER || 'log')) {
+    if ((datos.QUEUE_CONNECTION || 'database') !== 'sync') {
         ejecutar(php, ['artisan', 'queue:work', '--sleep=1', '--tries=3', '--timeout=60'], 'Correos');
     }
     console.log(`\nLISTO. Abre ${url}`);

@@ -8,10 +8,10 @@
         <link rel="icon" type="image/svg+xml" href="/favicon.svg">
         <link rel="preload" href="/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
         <link rel="preload" href="/fonts/newsreader-latin-600.woff2" as="font" type="font/woff2" crossorigin>
-        <title>Terrazas del Atlántico · Gestión del condominio</title>
+        <title>{{ $nombreCondominio }} · Gestión del condominio</title>
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body>
-        <div id="app"></div>
+        <div id="app" data-condominium-name="{{ $nombreCondominio }}"></div>
     </body>
 </html>

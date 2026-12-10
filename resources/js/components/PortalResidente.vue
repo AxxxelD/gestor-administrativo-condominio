@@ -4,13 +4,15 @@ import {
     AlertCircle, Building2, CheckCircle2, Download, FileText, Landmark,
     LogOut, Receipt, RefreshCw, Send, X,
 } from '@lucide/vue';
-import { api, displayDate, displayMonth, formatMoney, localDate } from '../api';
+import { api, mostrarFecha, mostrarMes, formatearImporte, fechaLocal } from '../api';
 import DialogoFormulario from './DialogoFormulario.vue';
 import MarcaCondominio from './MarcaCondominio.vue';
 import ReportesDePago from './ReportesDePago.vue';
+import FechaTransferencia from './FechaTransferencia.vue';
+import SelectorInmueble from './SelectorInmueble.vue';
 
-defineProps({ user: { type: Object, required: true }, sessionError: { type: String, default: '' } });
-defineEmits(['logout']);
+defineProps({ user: { type: Object, required: true }, condominiumName: { type: String, required: true }, bankInstructions: { type: String, default: '' }, sessionError: { type: String, default: '' } });
+const emit = defineEmits(['logout', 'settings']);
 const data = ref(null);
 const propertyId = ref(null);
 const property = computed(() => data.value?.properties.find(item => item.id === propertyId.value));
@@ -29,6 +31,7 @@ async function refresh() {
     error.value = '';
     try {
         data.value = await api('/api/resident');
+        emit('settings', data.value.settings);
         if (!property.value) propertyId.value = data.value.properties[0]?.id;
     } catch (failure) {
         error.value = failure.message;
@@ -37,27 +40,27 @@ async function refresh() {
     }
 }
 
-function reportPayment() {
+function reportarPago() {
     proof.value = null;
     formError.value = '';
-    form.value = { property_id: propertyId.value, paid_on: localDate(), bank_account_id: data.value.banks[0]?.id ?? '', reference: '', amount_bs: '' };
+    form.value = { property_id: propertyId.value, paid_on: fechaLocal(), bank_account_id: data.value.banks[0]?.id ?? '', reference: '', amount_bs: '' };
 }
 
 let rateRequest = 0;
-async function fetchRate() {
+async function consultarTasa() {
     const request = ++rateRequest;
     const date = form.value?.paid_on;
     rate.value = null;
     rateError.value = '';
-    if (!date || date > localDate()) return;
+    if (!date || date < data.value.earliest_paid_on || date > fechaLocal()) return;
     try {
         const result = await api(`/api/rates/${date}`);
         if (request === rateRequest) rate.value = result;
     } catch (failure) {
-        if (request === rateRequest) rateError.value = failure.status === 422 ? 'La tasa de esta fecha aún no está disponible. Puedes reintentar o solicitarla a la administración.' : failure.message;
+        if (request === rateRequest) rateError.value = failure.status === 422 ? 'No se pudo verificar la tasa para esa fecha. Reintenta o consulta a la administración.' : failure.message;
     }
 }
-watch(() => form.value?.paid_on, fetchRate);
+watch(() => form.value?.paid_on, consultarTasa);
 onMounted(refresh);
 
 async function submit() {
@@ -91,12 +94,13 @@ async function submit() {
             <div class="resident-brand">
                 <MarcaCondominio compact />
                 <div>
-                    <p class="eyebrow">{{ data?.settings.condominium_name ?? 'Terrazas del Atlántico' }}</p>
+                    <p class="eyebrow">{{ condominiumName }}</p>
                     <h1>Mi estado de cuenta</h1>
                     <p class="muted">{{ user.name }} · Residente</p>
                 </div>
             </div>
             <div class="button-row">
+                <a href="/acceso/clave" class="button secondary">Cambiar contraseña</a>
                 <button type="button" class="button secondary" :aria-busy="refreshing || undefined" :disabled="refreshing" @click="refresh">
                     <RefreshCw :size="16" :class="{ spin: refreshing }" aria-hidden="true" />
                     {{ refreshing ? 'Actualizando…' : 'Actualizar' }}
@@ -138,9 +142,7 @@ async function submit() {
             <div v-if="data.properties.length > 1" class="period-selector">
                 <label>
                     Inmueble
-                    <select v-model="propertyId">
-                        <option v-for="item in data.properties" :key="item.id" :value="item.id">{{ item.code }}</option>
-                    </select>
+                    <SelectorInmueble v-model="propertyId" :properties="data.properties" />
                 </label>
             </div>
             <section class="panel">
@@ -162,13 +164,13 @@ async function submit() {
                     <div>
                         <span>Deuda pendiente</span>
                         <strong class="tabular" :class="property.debt_usd_cents > 0 ? 'amount-due' : 'amount-settled'">
-                            {{ formatMoney(property.debt_usd_cents) }}
+                            {{ formatearImporte(property.debt_usd_cents) }}
                         </strong>
                     </div>
                     <div>
                         <span>Saldo a favor</span>
                         <strong class="tabular" :class="property.credit_usd_cents > 0 ? 'amount-credit' : 'amount-settled'">
-                            {{ formatMoney(property.credit_usd_cents) }}
+                            {{ formatearImporte(property.credit_usd_cents) }}
                         </strong>
                     </div>
                 </div>
@@ -179,10 +181,10 @@ async function submit() {
                         </span>
                         <div>
                             <p class="bank-instructions-title">Datos para transferencia</p>
-                            <p class="bank-instructions">{{ data.settings.bank_instructions || 'Consulta con la administración los datos bancarios vigentes.' }}</p>
+                            <p class="bank-instructions">{{ bankInstructions || 'Consulta con la administración los datos bancarios vigentes.' }}</p>
                         </div>
                     </div>
-                    <button v-if="property.active && data.banks.length" type="button" class="button primary" @click="reportPayment">
+                    <button v-if="property.active && data.banks.length" type="button" class="button primary" @click="reportarPago">
                         <Send :size="16" aria-hidden="true" />
                         Reportar transferencia
                     </button>
@@ -205,12 +207,12 @@ async function submit() {
                         <tbody>
                             <tr v-for="charge in property.charges" :key="charge.id">
                                 <td>
-                                    <strong>{{ charge.month ? displayMonth(charge.month) : charge.description }}</strong>
-                                    <small class="cell-subtext">{{ displayDate(charge.charged_on) }}</small>
+                                    <strong>{{ charge.month ? mostrarMes(charge.month) : charge.description }}</strong>
+                                    <small class="cell-subtext">{{ mostrarFecha(charge.charged_on) }}</small>
                                 </td>
-                                <td class="numeric">{{ formatMoney(charge.amount_usd_cents) }}</td>
+                                <td class="numeric">{{ formatearImporte(charge.amount_usd_cents) }}</td>
                                 <td class="numeric" :class="charge.outstanding_usd_cents > 0 ? 'amount-due' : 'amount-credit'">
-                                    {{ formatMoney(charge.outstanding_usd_cents) }}
+                                    {{ formatearImporte(charge.outstanding_usd_cents) }}
                                 </td>
                                 <td>
                                     <div class="row-actions">
@@ -245,10 +247,10 @@ async function submit() {
                         </thead>
                         <tbody>
                             <tr v-for="credit in property.credits" :key="credit.id">
-                                <td>{{ displayDate(credit.credited_on) }}</td>
+                                <td>{{ mostrarFecha(credit.credited_on) }}</td>
                                 <td>{{ credit.reference ?? 'Saldo inicial' }}</td>
                                 <td class="numeric">{{ credit.rate_micros ? credit.rate_micros / 1000000 : '—' }}</td>
-                                <td class="numeric amount-credit">{{ formatMoney(credit.amount_usd_cents) }}</td>
+                                <td class="numeric amount-credit">{{ formatearImporte(credit.amount_usd_cents) }}</td>
                                 <td>
                                     <div class="row-actions">
                                         <a v-if="credit.receipt_url" :href="credit.receipt_url" target="_blank" rel="noopener" class="text-button">
@@ -286,10 +288,7 @@ async function submit() {
         @close="form = null"
     >
         <div class="form-grid">
-            <label>
-                Fecha de transferencia
-                <input v-model="form.paid_on" type="date" required :max="localDate()">
-            </label>
+            <FechaTransferencia v-model="form.paid_on" :min="data.earliest_paid_on" :max="fechaLocal()" />
             <label>
                 Cuenta de destino
                 <select v-model="form.bank_account_id" required>
@@ -298,17 +297,20 @@ async function submit() {
             </label>
             <div class="full-width alert" :class="rateError ? 'error' : 'info'" role="status">
                 <AlertCircle v-if="rateError" :size="18" aria-hidden="true" />
-                <div v-if="rate" class="alert-content">
-                    <strong class="tabular">Tasa del {{ displayDate(form.paid_on) }} · {{ rate.rate_micros / 1000000 }} Bs/USD</strong>
-                    <small class="cell-subtext">{{ rate.source }} · Referencia del {{ displayDate(rate.reference_date) }}</small>
+                <span v-if="form.paid_on && (form.paid_on < data.earliest_paid_on || form.paid_on > fechaLocal())" class="alert-content">
+                    Selecciona una fecha entre el {{ mostrarFecha(data.earliest_paid_on) }} y hoy.
+                </span>
+                <div v-else-if="rate" class="alert-content">
+                    <strong class="tabular">Tasa del {{ mostrarFecha(form.paid_on) }} · {{ rate.rate_micros / 1000000 }} Bs/USD</strong>
+                    <small class="cell-subtext">{{ rate.source }} · Referencia del {{ mostrarFecha(rate.reference_date) }}</small>
                     <small v-if="property.debt_usd_cents" class="cell-subtext tabular">
-                        Para saldar tu deuda a esta tasa, transfiere {{ formatMoney(Math.round(property.debt_usd_cents * rate.rate_micros / 1000000), 'VES') }}.
+                        Para saldar tu deuda a esta tasa, transfiere {{ formatearImporte(Math.round(property.debt_usd_cents * rate.rate_micros / 1000000), 'VES') }}.
                     </small>
                 </div>
                 <div v-else-if="rateError" class="alert-content">
                     {{ rateError }}
                     <div class="button-row" style="margin-top: 8px;">
-                        <button type="button" class="button secondary small-button" @click="fetchRate">
+                        <button type="button" class="button secondary small-button" @click="consultarTasa">
                             <RefreshCw :size="14" aria-hidden="true" />
                             Reintentar
                         </button>
@@ -326,7 +328,7 @@ async function submit() {
             </label>
             <div v-if="rate && form.amount_bs" class="full-width conversion-preview">
                 <span>Abono estimado al aprobarse</span>
-                <strong class="tabular">{{ formatMoney(Math.round(Number(form.amount_bs) * 100000000 / rate.rate_micros)) }}</strong>
+                <strong class="tabular">{{ formatearImporte(Math.round(Number(form.amount_bs) * 100000000 / rate.rate_micros)) }}</strong>
             </div>
             <label class="full-width">
                 Captura del comprobante (JPG o PNG, hasta 2 MB)

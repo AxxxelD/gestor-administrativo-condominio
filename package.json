@@ -7,7 +7,11 @@
         "dev": "node iniciar-desarrollo.mjs",
         "dev:assets": "vite",
         "iniciar": "node iniciar-desarrollo.mjs",
-        "comprobar": "node iniciar-desarrollo.mjs --comprobar"
+        "comprobar": "node iniciar-desarrollo.mjs --comprobar",
+        "produccion": "node iniciar-produccion.mjs",
+        "produccion:estado": "node iniciar-produccion.mjs --estado",
+        "produccion:instalar-inicio": "node iniciar-produccion.mjs --instalar-inicio",
+        "produccion:desinstalar-inicio": "node iniciar-produccion.mjs --desinstalar-inicio"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",
